@@ -1,4 +1,4 @@
-//! QuickIK is a fast inverse kinematics library aimed at both high throughput
+//! FlexIK is a fast inverse kinematics library aimed at both high throughput
 //! and low latency. It solves single frames, continuous sequences (warm-started,
 //! optionally in parallel chunks), and batches of independent items (e.g. for
 //! training with autodiff), from any mix of 3D and projected 2D keypoint

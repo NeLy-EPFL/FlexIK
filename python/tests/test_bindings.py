@@ -1,11 +1,11 @@
-"""Tests for QuickIK's Python bindings. The solver itself is tested in Rust
+"""Tests for FlexIK's Python bindings. The solver itself is tested in Rust
 (`tests/`); these check what the binding layer adds: argument conversion,
 error translation, and that results round-trip correctly.
 
 Most tests use a two-joint planar chain: a free root, `joint1` and `joint2`
 (one Z-axis hinge each, `joint2` limited to [-0.5, 0.5]), and a `tip`.
 
-Run with QuickIK's Python extension built for this interpreter (see
+Run with FlexIK's Python extension built for this interpreter (see
 docs/getting-started/installation.md):
 
     cd python && maturin develop --release
@@ -15,9 +15,9 @@ docs/getting-started/installation.md):
 import copy
 import math
 
+import flexik
 import numpy as np
 import pytest
-import quickik
 
 TWO_JOINT_CHAIN_JSON = """
 {
@@ -35,20 +35,20 @@ TWO_JOINT_CHAIN_JSON = """
 
 def two_joint_chain(fixed_base=False):
     """The same tree as `TWO_JOINT_CHAIN_JSON`, built from Python objects."""
-    hinge = quickik.Dof(quickik.DofType.HINGE, axis=(0, 0, 1))
-    limited = quickik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
+    hinge = flexik.Dof(flexik.DofType.HINGE, axis=(0, 0, 1))
+    limited = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
     joints = [
-        quickik.Joint("root"),
-        quickik.Joint("joint1", parent=0, offset_pos=(1, 0, 0), dofs=[hinge]),
-        quickik.Joint("joint2", parent=1, offset_pos=(1, 0, 0), dofs=[limited]),
-        quickik.Joint("tip", parent=2, offset_pos=(1, 0, 0)),
+        flexik.Joint("root"),
+        flexik.Joint("joint1", parent=0, offset_pos=(1, 0, 0), dofs=[hinge]),
+        flexik.Joint("joint2", parent=1, offset_pos=(1, 0, 0), dofs=[limited]),
+        flexik.Joint("tip", parent=2, offset_pos=(1, 0, 0)),
     ]
-    return quickik.KinematicTree(joints, fixed_base=fixed_base)
+    return flexik.KinematicTree(joints, fixed_base=fixed_base)
 
 
 @pytest.fixture
 def tree():
-    return quickik.KinematicTree.from_json_str(TWO_JOINT_CHAIN_JSON)
+    return flexik.KinematicTree.from_json_str(TWO_JOINT_CHAIN_JSON)
 
 
 def chain_positions(a1, a2):
@@ -66,22 +66,20 @@ def chain_positions(a1, a2):
 
 def observations_3d(positions):
     return [
-        quickik.KeypointObservation.position_3d(j, pos)
+        flexik.KeypointObservation.position_3d(j, pos)
         for j, pos in enumerate(positions)
     ]
 
 
 def exact_config():
     """No priors and no early stopping, so solves converge to an exact fit."""
-    return quickik.SolverConfig(
-        n_iterations=20, position_tolerance=0, angle_tolerance=0
-    )
+    return flexik.SolverConfig(n_iterations=20, position_tolerance=0, angle_tolerance=0)
 
 
 def camera(x_offset=0.0):
     """A pinhole camera 5 units above the chain, looking down."""
     rot = np.diag([1.0, -1.0, -1.0])
-    return quickik.PinholeCamera(500, 500, 320, 240, (-x_offset, 0, 5), rot)
+    return flexik.PinholeCamera(500, 500, 320, 240, (-x_offset, 0, 5), rot)
 
 
 def sine_trajectory(n_frames):
@@ -107,11 +105,11 @@ def test_tree_from_objects_matches_json(tree):
 
 def test_tree_errors_are_translated():
     with pytest.raises(ValueError):
-        quickik.KinematicTree.from_json_str("not valid json")
+        flexik.KinematicTree.from_json_str("not valid json")
     with pytest.raises(ValueError, match="root"):
-        quickik.KinematicTree([quickik.Joint("a"), quickik.Joint("b")])
+        flexik.KinematicTree([flexik.Joint("a"), flexik.Joint("b")])
     with pytest.raises(OSError):
-        quickik.KinematicTree.from_json_file("does/not/exist.json")
+        flexik.KinematicTree.from_json_file("does/not/exist.json")
     with pytest.raises(KeyError):
         two_joint_chain().joint_index("nonexistent")
 
@@ -126,7 +124,7 @@ def test_fixed_base_tree_has_no_root_dofs():
 
 
 def test_state_arrays_are_read_only_copies(tree):
-    state = quickik.State.neutral_pose(tree)
+    state = flexik.State.neutral_pose(tree)
     with pytest.raises(ValueError, match="read-only"):
         state.dof_values[0] = 1.0
 
@@ -148,10 +146,10 @@ def test_state_arrays_are_read_only_copies(tree):
 
 
 def test_forward_kinematics(tree):
-    state = quickik.State.neutral_pose(tree)
+    state = flexik.State.neutral_pose(tree)
     state.dof_values = [0.4, 0.3]
-    workspace = quickik.ForwardKinematicsWorkspace(tree)
-    quickik.forward_kinematics(workspace, state)
+    workspace = flexik.ForwardKinematicsWorkspace(tree)
+    flexik.forward_kinematics(workspace, state)
 
     assert workspace.keypoint_positions == pytest.approx(chain_positions(0.4, 0.3))
     assert workspace.jacobian().shape == (3 * tree.n_joints, tree.state_dim)
@@ -161,68 +159,68 @@ def test_forward_kinematics(tree):
 
 
 def test_projections():
-    ortho = quickik.OrthographicViewXY(scale=2, offset=(10, 20))
+    ortho = flexik.OrthographicViewXY(scale=2, offset=(10, 20))
     uv, d_uv_d_pos = ortho.project((1, 2, 3))
     assert uv == pytest.approx([12, 24])
     assert d_uv_d_pos == pytest.approx(np.array([[2, 0, 0], [0, 2, 0]]))
 
     cam = camera()
-    assert isinstance(cam, quickik.Projection)
+    assert isinstance(cam, flexik.Projection)
     assert (cam.fx, cam.cy) == (500, 240)
     assert cam.world2cam_rot_mat == pytest.approx(np.diag([1, -1, -1]))
     assert cam.project((1, 1, 0))[0] == pytest.approx([420, 140])
 
     with pytest.raises(TypeError):
-        quickik.Projection()
+        flexik.Projection()
     with pytest.raises(ValueError, match="world2cam_rot_mat"):
-        quickik.PinholeCamera(500, 500, 320, 240, (0, 0, 5), np.eye(2))
+        flexik.PinholeCamera(500, 500, 320, 240, (0, 0, 5), np.eye(2))
 
 
 def test_observation_properties():
     cam = camera()
-    observation = quickik.KeypointObservation.position_2d(3, (1, 2), cam, weight=0.5)
+    observation = flexik.KeypointObservation.position_2d(3, (1, 2), cam, weight=0.5)
     assert observation.joint_idx == 3
     assert observation.pos == pytest.approx([1, 2])
     assert observation.weight == 0.5
-    assert isinstance(observation.projection, quickik.PinholeCamera)
+    assert isinstance(observation.projection, flexik.PinholeCamera)
     assert observation.projection.fx == cam.fx
 
-    observation = quickik.KeypointObservation.position_3d(0, (1, 2, 3))
+    observation = flexik.KeypointObservation.position_3d(0, (1, 2, 3))
     assert observation.projection is None
     with pytest.raises(ValueError, match="3 elements"):
-        quickik.KeypointObservation.position_3d(0, (1, 2))
+        flexik.KeypointObservation.position_3d(0, (1, 2))
 
 
 def test_sequence_from_arrays_checks_shapes():
     pos_3d, weights_3d = np.zeros((5, 4, 3)), np.ones((5, 4))
-    assert len(quickik.ObservationSequence.from_arrays(pos_3d, weights_3d)) == 5
+    assert len(flexik.ObservationSequence.from_arrays(pos_3d, weights_3d)) == 5
     with pytest.raises(ValueError, match="weights_3d"):
-        quickik.ObservationSequence.from_arrays(pos_3d, np.ones((5, 3)))
+        flexik.ObservationSequence.from_arrays(pos_3d, np.ones((5, 3)))
     with pytest.raises(ValueError, match="pos_2d"):
-        quickik.ObservationSequence.from_arrays(
+        flexik.ObservationSequence.from_arrays(
             projections=[camera()],
             pos_2d=np.zeros((5, 2, 4, 2)),
             weights_2d=np.ones((5, 2, 4)),
         )
     with pytest.raises(ValueError, match="together"):
-        quickik.ObservationSequence.from_arrays(pos_3d)
+        flexik.ObservationSequence.from_arrays(pos_3d)
     with pytest.raises(ValueError):
-        quickik.ObservationSequence.from_arrays()
+        flexik.ObservationSequence.from_arrays()
 
 
 def test_sequence_from_flat_checks_frame_lengths():
     observations = observations_3d(chain_positions(0, 0))
-    assert len(quickik.ObservationSequence.from_flat(observations, [1, 3])) == 2
+    assert len(flexik.ObservationSequence.from_flat(observations, [1, 3])) == 2
     with pytest.raises(ValueError, match="frame_lengths"):
-        quickik.ObservationSequence.from_flat(observations, [1, 2])
+        flexik.ObservationSequence.from_flat(observations, [1, 2])
 
 
 # ===== Solvers ================================================================
 
 
 def test_single_frame_solver_from_3d(tree):
-    solver = quickik.SingleFrameSolver(tree, exact_config())
-    state = quickik.State.neutral_pose(tree)
+    solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
     result = solver.solve(
         state, observations_3d(chain_positions(0.4, 0.3)), with_fk=True
     )
@@ -239,12 +237,12 @@ def test_single_frame_solver_from_two_cameras(tree):
     positions = chain_positions(0.2, -0.3)
     cameras = [camera(-1), camera(1)]
     observations = [
-        quickik.KeypointObservation.position_2d(j, cam.project(pos)[0], cam)
+        flexik.KeypointObservation.position_2d(j, cam.project(pos)[0], cam)
         for cam in cameras
         for j, pos in enumerate(positions)
     ]
-    solver = quickik.SingleFrameSolver(tree, exact_config())
-    state = quickik.State.neutral_pose(tree)
+    solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
     result = solver.solve(state, observations, with_grad=True)
 
     assert result.state.dof_values == pytest.approx([0.2, -0.3], abs=1e-3)
@@ -253,31 +251,31 @@ def test_single_frame_solver_from_two_cameras(tree):
 
 
 def test_solver_errors_are_translated(tree):
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_smoothness_prior(1.0)
     with pytest.raises(ValueError, match="smoothness"):
-        quickik.SingleFrameSolver(tree, config)
+        flexik.SingleFrameSolver(tree, config)
     with pytest.raises(ValueError, match="already"):
         config.add_dof_smoothness_prior(1.0)
     with pytest.raises(ValueError, match="non-negative"):
-        quickik.SolverConfig().add_dof_neutral_prior(-1.0)
+        flexik.SolverConfig().add_dof_neutral_prior(-1.0)
 
-    solver = quickik.SingleFrameSolver(tree, quickik.SolverConfig())
-    state = quickik.State.neutral_pose(tree)
-    observation = quickik.KeypointObservation.position_3d(tree.n_joints, (0, 0, 0))
+    solver = flexik.SingleFrameSolver(tree, flexik.SolverConfig())
+    state = flexik.State.neutral_pose(tree)
+    observation = flexik.KeypointObservation.position_3d(tree.n_joints, (0, 0, 0))
     with pytest.raises(ValueError, match="joint"):
         solver.solve(state, [observation])
 
 
 def test_sequential_solver_step_solve_and_solve_parallel_agree(tree):
     positions, dof_values = sine_trajectory(40)
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_smoothness_prior(1e-3)
-    sequence = quickik.ObservationSequence.from_lists(
+    sequence = flexik.ObservationSequence.from_lists(
         [observations_3d(frame) for frame in positions]
     )
 
-    solver = quickik.SequentialSolver(tree, config)
+    solver = flexik.SequentialSolver(tree, config)
     solved = np.array([r.state.dof_values for r in solver.solve(sequence)])
     assert solver.state.dof_values == pytest.approx(solved[-1])
 
@@ -296,9 +294,9 @@ def test_sequential_solver_step_solve_and_solve_parallel_agree(tree):
 
 
 def test_sequential_solver_initial_state(tree):
-    initial_state = quickik.State.neutral_pose(tree)
+    initial_state = flexik.State.neutral_pose(tree)
     initial_state.root_pos = (0, 0, 7)
-    solver = quickik.SequentialSolver(tree, quickik.SolverConfig(), initial_state)
+    solver = flexik.SequentialSolver(tree, flexik.SolverConfig(), initial_state)
     assert solver.state.root_pos == pytest.approx([0, 0, 7])
 
 
@@ -309,17 +307,17 @@ def test_from_arrays_matches_from_lists_and_skips_nan(tree):
     weights = np.ones(positions.shape[:2])
     weights[:, 1] = np.nan
     positions[:, 1] = np.nan
-    from_arrays = quickik.ObservationSequence.from_arrays(positions, weights)
-    from_lists = quickik.ObservationSequence.from_lists(
+    from_arrays = flexik.ObservationSequence.from_arrays(positions, weights)
+    from_lists = flexik.ObservationSequence.from_lists(
         [
             [obs for obs in observations_3d(frame) if obs.joint_idx != 1]
             for frame in positions
         ]
     )
 
-    config = quickik.SolverConfig()
-    a = quickik.SequentialSolver(tree, config).solve(from_arrays)
-    b = quickik.SequentialSolver(tree, config).solve(from_lists)
+    config = flexik.SolverConfig()
+    a = flexik.SequentialSolver(tree, config).solve(from_arrays)
+    b = flexik.SequentialSolver(tree, config).solve(from_lists)
     a, b = (np.array([r.state.dof_values for r in results]) for results in (a, b))
     assert np.isfinite(a).all()
     assert a == pytest.approx(b, abs=1e-5)
@@ -327,8 +325,8 @@ def test_from_arrays_matches_from_lists_and_skips_nan(tree):
 
 def test_batched_solver_matches_single_frame_solves(tree):
     positions, dof_values = sine_trajectory(8)
-    batch = quickik.ObservationSequence.from_arrays(positions, np.ones((8, 4)))
-    solver = quickik.BatchedSolver(tree, exact_config(), n_workers=2)
+    batch = flexik.ObservationSequence.from_arrays(positions, np.ones((8, 4)))
+    solver = flexik.BatchedSolver(tree, exact_config(), n_workers=2)
     result = solver.solve(batch, with_grad=True, with_fk=True)
 
     assert result.dof_values == pytest.approx(dof_values, abs=1e-3)
@@ -338,8 +336,8 @@ def test_batched_solver_matches_single_frame_solves(tree):
     assert result.cholesky_l.shape == (8, tree.state_dim, tree.state_dim)
     assert result.cholesky_valid.all()
 
-    single_frame_solver = quickik.SingleFrameSolver(tree, exact_config())
-    state = quickik.State.neutral_pose(tree)
+    single_frame_solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
     single = single_frame_solver.solve(
         state, observations_3d(positions[3]), with_grad=True
     )
@@ -349,15 +347,15 @@ def test_batched_solver_matches_single_frame_solves(tree):
 
 def test_batched_solver_errors(tree):
     with pytest.raises(ValueError, match="free-floating"):
-        quickik.BatchedSolver(two_joint_chain(fixed_base=True), quickik.SolverConfig())
+        flexik.BatchedSolver(two_joint_chain(fixed_base=True), flexik.SolverConfig())
     with pytest.raises(ValueError):
-        quickik.BatchedSolver(tree, quickik.SolverConfig(), n_workers=0)
+        flexik.BatchedSolver(tree, flexik.SolverConfig(), n_workers=0)
 
     # Items with different numbers of observations can be solved, but their
     # Jacobians can't be stacked.
     observations = observations_3d(chain_positions(0, 0))
-    batch = quickik.ObservationSequence.from_lists([observations, observations[:2]])
-    solver = quickik.BatchedSolver(tree, quickik.SolverConfig())
+    batch = flexik.ObservationSequence.from_lists([observations, observations[:2]])
+    solver = flexik.BatchedSolver(tree, flexik.SolverConfig())
     assert solver.solve(batch).dof_values.shape == (2, 2)
     with pytest.raises(ValueError, match="stack"):
         solver.solve(batch, with_grad=True)

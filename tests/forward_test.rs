@@ -2,10 +2,10 @@ mod common;
 
 use std::sync::Arc;
 
+use flexik::body_plan::KinematicTree;
+use flexik::forward::{ForwardKinematicsWorkspace, forward_kinematics};
+use flexik::state::State;
 use nalgebra::{DMatrix, UnitQuaternion, Vector3};
-use quickik::body_plan::KinematicTree;
-use quickik::forward::{ForwardKinematicsWorkspace, forward_kinematics};
-use quickik::state::State;
 
 use common::{branching_tree, keypoint_positions, some_pose};
 

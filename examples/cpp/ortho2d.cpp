@@ -30,7 +30,7 @@
 #include <limits>
 #include <string>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 // Data utilities for the specific demos
 #include "util.hpp"
@@ -38,17 +38,17 @@
 const std::array<float, 2> kImageSize = {640.0f, 480.0f};
 
 CameraView emulate_xy_view(const Trajectory& trajectory, float scale);
-std::unique_ptr<quickik::State> neutral_pose_on_ground(
-    const quickik::KinematicTree& tree);
+std::unique_ptr<flexik::State> neutral_pose_on_ground(
+    const flexik::KinematicTree& tree);
 
 IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
                                  const std::filesystem::path& trajectory_path,
                                  float scale, float prior_weight,
                                  bool on_ground) {
   // ===== Step 1: Load the body plan ========================================
-  // Fallible calls return a result; quickik::unwrap gets its value or throws.
-  auto tree = quickik::unwrap(
-      quickik::KinematicTree::from_json_file(body_plan_path.string()));
+  // Fallible calls return a result; flexik::unwrap gets its value or throws.
+  auto tree = flexik::unwrap(
+      flexik::KinematicTree::from_json_file(body_plan_path.string()));
 
   // ===== Step 2: Load the motion trajectory ================================
   // This is the part that you would replace with your own data. For these
@@ -66,7 +66,7 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
   // errors, so the weight is scaled down to match from_3d.
   float weight = 1.0f / (scale * scale);
   const auto& camera = *view.projection;
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (const auto& uvs : view.observed) {
     for (size_t i = 0; i < joint_indices.size(); i++) {
@@ -79,26 +79,26 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
   // With height unobserved, the neutral pose is the main thing keeping each
   // keypoint at a plausible height, so the neutral prior is stronger than in
   // from_3d.
-  auto config = quickik::SolverConfig::create();
+  auto config = flexik::SolverConfig::create();
   // favor natural poses
-  quickik::unwrap(config->add_dof_neutral_prior(2 * prior_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(2 * prior_weight));
   // favor smooth motion
-  quickik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
   // The body's absolute height can't be recovered, so it stays at the initial
   // height
   auto initial_state = on_ground ? neutral_pose_on_ground(*tree)
-                                 : quickik::State::neutral_pose(*tree);
+                                 : flexik::State::neutral_pose(*tree);
 
   // ===== Step 4: Solve =====================================================
-  auto solver = quickik::unwrap(
-      quickik::SequentialSolver::create(*tree, *config, initial_state.get()));
-  auto sequence = quickik::unwrap(
-      quickik::ObservationSequence::from_flat(*observations, frame_lengths));
+  auto solver = flexik::unwrap(
+      flexik::SequentialSolver::create(*tree, *config, initial_state.get()));
+  auto sequence = flexik::unwrap(
+      flexik::ObservationSequence::from_flat(*observations, frame_lengths));
   auto start = std::chrono::steady_clock::now();
   // Set with_grad to false to skip gradient tracking
   // Set with_fk to true to have forward kinematics (fitted keypoint positions)
   // in the results
-  auto results = quickik::unwrap(solver->solve(*sequence, false, true));
+  auto results = flexik::unwrap(solver->solve(*sequence, false, true));
   double solve_time = seconds_since(start);
 
   std::vector<CameraView> views;
@@ -111,18 +111,18 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
           std::move(views)};
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 // Emulates a camera below the body with its image axes along world X and Y, at
 // `scale` pixels per unit length (`uv = scale * (x, y) + offset`), centered on
 // the trajectory's mean position.
 CameraView emulate_xy_view(const Trajectory& trajectory, float scale) {
   auto center = trajectory.mean_position();
-  quickik::Vec2 offset{kImageSize[0] / 2 - scale * center.x,
+  flexik::Vec2 offset{kImageSize[0] / 2 - scale * center.x,
                        kImageSize[1] / 2 - scale * center.y};
   auto projection =
-      quickik::Projection::from_orthographic_view_xy({scale, offset});
-  std::vector<std::vector<quickik::Vec2>> observed;
+      flexik::Projection::from_orthographic_view_xy({scale, offset});
+  std::vector<std::vector<flexik::Vec2>> observed;
   for (const auto& positions : trajectory.positions) {
     auto& uvs = observed.emplace_back();
     for (const auto& p : positions) uvs.push_back(projection->project(p));
@@ -132,11 +132,11 @@ CameraView emulate_xy_view(const Trajectory& trajectory, float scale) {
 
 // The neutral pose, lifted so that its lowest keypoint is on the ground (z =
 // 0).
-std::unique_ptr<quickik::State> neutral_pose_on_ground(
-    const quickik::KinematicTree& tree) {
-  auto state = quickik::State::neutral_pose(tree);
-  auto workspace = quickik::ForwardKinematicsWorkspace::create(tree);
-  quickik::unwrap(quickik::forward_kinematics(*workspace, *state));
+std::unique_ptr<flexik::State> neutral_pose_on_ground(
+    const flexik::KinematicTree& tree) {
+  auto state = flexik::State::neutral_pose(tree);
+  auto workspace = flexik::ForwardKinematicsWorkspace::create(tree);
+  flexik::unwrap(flexik::forward_kinematics(*workspace, *state));
   auto positions = workspace->keypoint_positions();
   float min_z = std::numeric_limits<float>::infinity();
   for (size_t i = 2; i < positions.size(); i += 3)

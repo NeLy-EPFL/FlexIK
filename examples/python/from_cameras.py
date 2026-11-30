@@ -1,9 +1,9 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy", "quickik"]
+# dependencies = ["numpy", "flexik"]
 #
 # [tool.uv.sources]
-# quickik = { path = "../../python" }
+# flexik = { path = "../../python" }
 # ///
 """Example fitting DOF angles from 2D keypoint observations from two cameras.
 
@@ -32,8 +32,8 @@ import sys
 import time
 from pathlib import Path
 
+import flexik
 import numpy as np
-import quickik
 
 # Data utilities for the specific demos
 from util import CameraView, IkOutput, Trajectory, save_output
@@ -43,7 +43,7 @@ def run_ik_from_camera_obs(
     body_plan_path, trajectory_path, distance, focal_length, image_size, prior_weight
 ):
     # ===== Step 1: Load the body plan ========================================
-    tree = quickik.KinematicTree.from_json_file(body_plan_path)
+    tree = flexik.KinematicTree.from_json_file(body_plan_path)
 
     # ===== Step 2: Load the motion trajectory ================================
     # This is the part that you would replace with your own data. For these
@@ -62,7 +62,7 @@ def run_ik_from_camera_obs(
     weight = (distance / focal_length) ** 2
     frames = [
         [
-            quickik.KeypointObservation.position_2d(joint, uv, view.projection, weight)
+            flexik.KeypointObservation.position_2d(joint, uv, view.projection, weight)
             for view in views
             for joint, uv in zip(joint_indices, view.observed[t], strict=True)
         ]
@@ -70,13 +70,13 @@ def run_ik_from_camera_obs(
     ]
 
     # ===== Step 3: Configure the solver ======================================
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(prior_weight)  # favor natural poses
     config.add_dof_smoothness_prior(prior_weight)  # favor smooth motion
 
     # ===== Step 4: Solve =====================================================
-    solver = quickik.SequentialSolver(tree, config)
-    sequence = quickik.ObservationSequence.from_lists(frames)
+    solver = flexik.SequentialSolver(tree, config)
+    sequence = flexik.ObservationSequence.from_lists(frames)
     start = time.perf_counter()
     # Set with_grad=False to skip gradient tracking
     # Set with_fk=True to have forward kinematics (fitted keypoint positions) in results
@@ -86,7 +86,7 @@ def run_ik_from_camera_obs(
     return IkOutput(tree, trajectory, joint_indices, results, solve_time, views)
 
 
-# ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+# ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 
 def emulate_two_camera_views(trajectory, distance, focal_length, image_size):
@@ -124,7 +124,7 @@ def make_pinhole_camera(target, distance, azimuth_deg, focal_length, image_size)
     world2cam_pos = -(world2cam_rot_mat @ position)
     width, height = image_size
     cx, cy = width / 2, height / 2
-    return quickik.PinholeCamera(
+    return flexik.PinholeCamera(
         focal_length, focal_length, cx, cy, world2cam_pos, world2cam_rot_mat
     )
 

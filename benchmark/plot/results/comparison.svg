@@ -1130,7 +1130,7 @@ z
       </g>
      </g>
      <g id="text_16">
-      <!-- QuickIK (Python) -->
+      <!-- FlexIK (Python) -->
       <g transform="translate(9.6125 126.493529) scale(0.1 -0.1)">
        <defs>
         <path id="OpenSans-Bold-34" d="M 4722 2291 
@@ -1488,7 +1488,7 @@ z
       </g>
      </g>
      <g id="text_17">
-      <!-- QuickIK (C++) -->
+      <!-- FlexIK (C++) -->
       <g transform="translate(27.451562 100.159875) scale(0.1 -0.1)">
        <defs>
         <path id="OpenSans-Bold-26" d="M 2516 3828 
@@ -1557,7 +1557,7 @@ z
       </g>
      </g>
      <g id="text_18">
-      <!-- QuickIK (Rust) -->
+      <!-- FlexIK (Rust) -->
       <g transform="translate(22.773438 73.826221) scale(0.1 -0.1)">
        <defs>
         <path id="OpenSans-Bold-35" d="M 1906 4569 
@@ -2839,7 +2839,7 @@ z
       </g>
      </g>
      <g id="text_48">
-      <!-- QuickIK (Python) -->
+      <!-- FlexIK (Python) -->
       <g transform="translate(9.6125 421.430452) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -2867,7 +2867,7 @@ z
       </g>
      </g>
      <g id="text_49">
-      <!-- QuickIK (C++) -->
+      <!-- FlexIK (C++) -->
       <g transform="translate(27.451562 395.096798) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -2892,7 +2892,7 @@ z
       </g>
      </g>
      <g id="text_50">
-      <!-- QuickIK (Rust) -->
+      <!-- FlexIK (Rust) -->
       <g transform="translate(22.773438 368.763145) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -3886,7 +3886,7 @@ z
       </g>
      </g>
      <g id="text_83">
-      <!-- QuickIK (Python) -->
+      <!-- FlexIK (Python) -->
       <g transform="translate(9.6125 716.367375) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -3914,7 +3914,7 @@ z
       </g>
      </g>
      <g id="text_84">
-      <!-- QuickIK (C++) -->
+      <!-- FlexIK (C++) -->
       <g transform="translate(27.451562 690.033721) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -3939,7 +3939,7 @@ z
       </g>
      </g>
      <g id="text_85">
-      <!-- QuickIK (Rust) -->
+      <!-- FlexIK (Rust) -->
       <g transform="translate(22.773438 663.700068) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -4717,7 +4717,7 @@ z
       </g>
      </g>
      <g id="text_115">
-      <!-- QuickIK (Python) -->
+      <!-- FlexIK (Python) -->
       <g transform="translate(9.6125 1011.304298) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -4745,7 +4745,7 @@ z
       </g>
      </g>
      <g id="text_116">
-      <!-- QuickIK (C++) -->
+      <!-- FlexIK (C++) -->
       <g transform="translate(27.451562 984.970645) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>
@@ -4770,7 +4770,7 @@ z
       </g>
      </g>
      <g id="text_117">
-      <!-- QuickIK (Rust) -->
+      <!-- FlexIK (Rust) -->
       <g transform="translate(22.773438 958.636991) scale(0.1 -0.1)">
        <use xlink:href="#OpenSans-Bold-34"/>
        <use xlink:href="#OpenSans-Bold-58" transform="translate(79.59375 0)"/>

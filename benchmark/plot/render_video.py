@@ -1,5 +1,5 @@
 """Renders a single side-by-side comparison video (NeuroMechFly left, G1
-right), overlaying real motion-capture keypoints against QuickIK's inverse-
+right), overlaying real motion-capture keypoints against FlexIK's inverse-
 kinematics-fitted skeleton, frame by frame over `native_rate_frames` (see
 `../scripts/generate_fixtures.py` / `../preprocessing/g1_fixtures.py`'s
 module docstrings -- a contiguous run of consecutive recorded frames, the
@@ -7,8 +7,8 @@ same warm-start sequence the throughput benchmark solves, so the fit shown
 here is a genuine continuous-tracking result, not a slideshow of
 independently solved poses).
 
-Solves each body's whole sequence once with `quickik.SequentialSolver` (warm-
-started frame to frame, like `../quickik_python/bench.py`'s throughput
+Solves each body's whole sequence once with `flexik.SequentialSolver` (warm-
+started frame to frame, like `../flexik_python/bench.py`'s throughput
 benchmark), then re-derives every joint's world position from
 the solved state via an independent from-JSON forward-kinematics replica
 (same technique as that script's own `forward_kinematics`, extended here to
@@ -24,8 +24,8 @@ the video ends as soon as either panel's own sequence runs out.
 
 Writes `results/example_clips.mp4` (requires ffmpeg on PATH).
 
-Usage (with devtools-pyenv/'s shared venv active, plus QuickIK's Python
-extension built for that same interpreter; see `../quickik_python/bench.py`'s
+Usage (with devtools-pyenv/'s shared venv active, plus FlexIK's Python
+extension built for that same interpreter; see `../flexik_python/bench.py`'s
 own docstring):
 
     python render_video.py
@@ -38,10 +38,10 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import flexik
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import numpy as np
-import quickik
 from matplotlib import animation
 from matplotlib.lines import Line2D
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
@@ -175,7 +175,7 @@ def load_body(name):
         dof_offsets[j["name"]] = cursor
         cursor += len(j["dofs"])
 
-    tree = quickik.KinematicTree.from_json_file(str(ASSETS_DIR / cfg["body_plan"]))
+    tree = flexik.KinematicTree.from_json_file(str(ASSETS_DIR / cfg["body_plan"]))
     # (parent, child) node-name pairs to draw as bones -- every joint except
     # the root, which has no parent of its own.
     edges = [(j["parent"], j["name"]) for j in joints if j["parent"] is not None]
@@ -188,7 +188,7 @@ def load_body(name):
 def forward_kinematics_full(joints, dof_offsets, dof_angles, root_pos, root_rot_wxyz):
     """Every body-plan node's world position (including the root), from a
     solved state -- an independent from-JSON FK replica, does not call into
-    QuickIK at all (same role as `../quickik_python/bench.py`'s own
+    FlexIK at all (same role as `../flexik_python/bench.py`'s own
     `forward_kinematics`, extended to return the whole tree rather than just
     the non-root keypoints, since the video needs every bone)."""
     w, x, y, z = root_rot_wxyz
@@ -219,7 +219,7 @@ def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
     comment for why both bodies use a stronger one."""
     leg_joint_names = fixtures["leg_joint_names"]
     missing_indices = {leg_joint_names.index(name) for name in missing_keypoints}
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(1e-3 if weight is None else weight)
 
     frames = fixtures["native_rate_frames"]
@@ -232,8 +232,8 @@ def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
             positions[t, i + 1] = p
             if i in missing_indices:
                 weights[t, i + 1] = 0.0
-    sequence = quickik.ObservationSequence.from_arrays(positions, weights)
-    results = quickik.SequentialSolver(tree, config).solve(sequence)
+    sequence = flexik.ObservationSequence.from_arrays(positions, weights)
+    results = flexik.SequentialSolver(tree, config).solve(sequence)
     return [result.state for result in results]
 
 
@@ -314,7 +314,7 @@ def prepare_body(name):
     # Don't render mocap markers for keypoints the solver was told to
     # ignore (see `missing_keypoints`): their target is a redundant
     # duplicate of another keypoint's, not a real observation, so plotting
-    # it next to a QuickIK fit that correctly ignores it just looks like an
+    # it next to a FlexIK fit that correctly ignores it just looks like an
     # unexplained extra bend sprouting from a single mocap dot.
     if cfg["missing_keypoints"]:
         missing_idx = [
@@ -358,7 +358,7 @@ def setup_panel(ax, body, show_legend):
     ax.add_collection3d(fit_bones)
     if show_legend:
         # Proxy handles, not the scatters' own auto-generated legend entries:
-        # a scatter-only handle would draw "QuickIK fit" as a bare dot, hiding
+        # a scatter-only handle would draw "FlexIK fit" as a bare dot, hiding
         # that it's also a connected skeleton (the bones have no label of
         # their own to contribute a line to the legend).
         mocap_handle = Line2D(
@@ -370,7 +370,7 @@ def setup_panel(ax, body, show_legend):
             label="MoCap keypoints",
         )
         fit_handle = Line2D(
-            [0], [0], marker="o", linestyle="-", color=FIT_COLOR, label="QuickIK fit"
+            [0], [0], marker="o", linestyle="-", color=FIT_COLOR, label="FlexIK fit"
         )
         ax.legend(handles=[mocap_handle, fit_handle], loc="upper left", frameon=False)
     # text2D pins this to the axes' own 2D display space (top right corner),

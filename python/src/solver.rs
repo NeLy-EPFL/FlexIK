@@ -12,10 +12,10 @@ use crate::{matrix_to_py, points_to_py, to_py_err, to_vector};
 /// Copied into each solver on construction. Checked there too: root priors on
 /// a fixed-base tree, and smoothness priors in `SingleFrameSolver` or
 /// `BatchedSolver`, raise `ValueError`.
-#[pyclass(module = "quickik", from_py_object)]
+#[pyclass(module = "flexik", from_py_object)]
 #[derive(Clone)]
 pub(crate) struct SolverConfig {
-    pub(crate) inner: quickik_core::solver::SolverConfig,
+    pub(crate) inner: flexik_core::solver::SolverConfig,
 }
 
 #[pymethods]
@@ -40,7 +40,7 @@ impl SolverConfig {
         damping: f32,
     ) -> Self {
         SolverConfig {
-            inner: quickik_core::solver::SolverConfig::new(
+            inner: flexik_core::solver::SolverConfig::new(
                 n_iterations,
                 position_tolerance,
                 angle_tolerance,
@@ -120,19 +120,19 @@ impl SolverConfig {
 }
 
 /// One frame's converged pose and, optionally, its linearization. Immutable.
-#[pyclass(module = "quickik", frozen)]
+#[pyclass(module = "flexik", frozen)]
 pub(crate) struct SolverResult {
-    inner: quickik_core::solver::SolverResult,
+    inner: flexik_core::solver::SolverResult,
 }
 
-impl From<quickik_core::solver::SolverResult> for SolverResult {
-    fn from(inner: quickik_core::solver::SolverResult) -> Self {
+impl From<flexik_core::solver::SolverResult> for SolverResult {
+    fn from(inner: flexik_core::solver::SolverResult) -> Self {
         SolverResult { inner }
     }
 }
 
 /// Converts core results to Python ones.
-pub(crate) fn to_py_results(results: Vec<quickik_core::solver::SolverResult>) -> Vec<SolverResult> {
+pub(crate) fn to_py_results(results: Vec<flexik_core::solver::SolverResult>) -> Vec<SolverResult> {
     results.into_iter().map(SolverResult::from).collect()
 }
 
@@ -182,9 +182,9 @@ impl SolverResult {
 }
 
 /// Solves one frame at a time, with the caller managing the state.
-#[pyclass(module = "quickik")]
+#[pyclass(module = "flexik")]
 pub(crate) struct SingleFrameSolver {
-    inner: quickik_core::solver::SingleFrameSolver,
+    inner: flexik_core::solver::SingleFrameSolver,
 }
 
 #[pymethods]
@@ -194,7 +194,7 @@ impl SingleFrameSolver {
     #[new]
     fn new(kinematic_tree: KinematicTree, config: SolverConfig) -> PyResult<Self> {
         let solver =
-            quickik_core::solver::SingleFrameSolver::new(&kinematic_tree.inner, &config.inner);
+            flexik_core::solver::SingleFrameSolver::new(&kinematic_tree.inner, &config.inner);
         Ok(SingleFrameSolver {
             inner: solver.map_err(to_py_err)?,
         })

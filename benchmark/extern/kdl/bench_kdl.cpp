@@ -1,6 +1,6 @@
 // Throughput/latency benchmark for Orocos KDL, mirroring
-// ../../quickik_rust/src/perf.rs and ../../quickik_cpp/bench_cpp.cpp so all
-// three (plus quickik-python) are directly comparable. See ../../quickik_cpp/
+// ../../flexik_rust/src/perf.rs and ../../flexik_cpp/bench_cpp.cpp so all
+// three (plus flexik-python) are directly comparable. See ../../flexik_cpp/
 // for the shared, dependency-free json.hpp / forward_kinematics.hpp copied
 // into this directory (per that file's own header comment on why an
 // independent FK/JSON reader is used at all).
@@ -8,17 +8,17 @@
 // -----------------------------------------------------------------------
 // Modeling compromises (see README.md for the long version):
 //
-// 1. Floating base: KDL has no native 6-DOF floating joint, so QuickIK's
+// 1. Floating base: KDL has no native 6-DOF floating joint, so FlexIK's
 //    free-floating "thorax" root (parametrized as a translation + a
 //    singularity-free unit quaternion) is represented here as 6 scalar
 //    joints in series -- TransX, TransY, TransZ, RotZ, RotY, RotX -- i.e. a
 //    sequential Euler-angle-like parametrization. This is functionally
 //    workable (same reachable pose space, modulo gimbal lock) but not
-//    mathematically identical to QuickIK's quaternion root.
+//    mathematically identical to FlexIK's quaternion root.
 //
 // 2. Position-only IK with a full-SE(3) solver: `TreeIkSolverPos_NR_JL`
 //    (built on `TreeIkSolverVel_wdls`) solves for full 6D pose (position +
-//    orientation) per endpoint, but QuickIK only fits 3D keypoint positions.
+//    orientation) per endpoint, but FlexIK only fits 3D keypoint positions.
 //    We zero out the 3 rotational rows of the task-space weighting matrix
 //    (`TreeIkSolverVel_wdls::setWeightTS`) for every endpoint, so orientation
 //    error never drives the solve and the target orientation we supply is a
@@ -27,7 +27,7 @@
 //
 // 3. Every joint in the JSON body plan is added as a named tree segment at
 //    its *own* local origin (before its own dof rotations are applied,
-//    exactly matching QuickIK's convention that a joint's own rotation only
+//    exactly matching FlexIK's convention that a joint's own rotation only
 //    re-orients its children, never displaces itself -- see
 //    kdl_leg_fk_test.cpp's header comment) so every one of the 30 non-root
 //    joints can be used as both an IK target and an FK query point.
@@ -42,7 +42,7 @@
 //    below reimplements the same per-iteration math (call the velocity
 //    solver, apply the update) directly against `TreeIkSolverVel_wdls`, and
 //    adds the step-size check `TreeIkSolverPos_NR_JL` lacks: max abs
-//    component of the per-iteration joint delta, matching QuickIK's own
+//    component of the per-iteration joint delta, matching FlexIK's own
 //    `position_tolerance`/`angle_tolerance` semantics exactly.
 
 #include <kdl/frames.hpp>
@@ -86,7 +86,7 @@ using KDL::diff;
 
 constexpr size_t kFloatingBaseDofs = 6;
 constexpr unsigned int kMaxIter = 100;
-// Lower than QuickIK/RBDL/Pinocchio's shared 10000, since KDL's own per-call
+// Lower than FlexIK/RBDL/Pinocchio's shared 10000, since KDL's own per-call
 // latency is 1-2 orders of magnitude higher, making its single-frame-latency
 // sweeps alone take much longer at that count. Not directly comparable
 // sample-count-wise to the other libraries' numbers, but 1000 still gives a
@@ -99,7 +99,7 @@ constexpr size_t kLatencyNCalls = 1000;
 // throughput metric already averages over many frames, so it needs fewer of
 // them than an isolated per-call latency measurement to be stable.
 constexpr size_t kSingleThreadNFrames = 100;
-// Matches QuickIK's own default `position_tolerance`/`angle_tolerance` (see
+// Matches FlexIK's own default `position_tolerance`/`angle_tolerance` (see
 // ../../src/solver.rs's `SolverConfig::default()`) -- see file header note 4
 // for why this gates our own step-size check, not `TreeIkSolverPos_NR_JL`'s
 // (non-functional, for this data) residual check.
@@ -111,7 +111,7 @@ constexpr double kLambda = 0.05;
 
 // A built KDL::Tree for the neuromechfly_ypr_legs body plan, plus the
 // bookkeeping needed to (a) address each non-root joint as an IK
-// target/FK query segment and (b) lay out q vectors the same way QuickIK's
+// target/FK query segment and (b) lay out q vectors the same way FlexIK's
 // flat dof_angles array does (see build_model()'s comment).
 struct KdlModel {
   Tree tree;
@@ -127,13 +127,13 @@ struct KdlModel {
 // joint as (Fixed offset segment) + (one RotAxis segment per dof), hooked
 // onto its parent's *last* segment (which carries the parent's full
 // rotation, needed to place this joint's own offset correctly) -- see
-// kdl_leg_fk_test.cpp for why this exactly reproduces QuickIK's FK.
+// kdl_leg_fk_test.cpp for why this exactly reproduces FlexIK's FK.
 //
 // Because Tree::addSegment only assigns a q-vector slot to non-Fixed
 // joints, and we add segments in exactly JSON order (floating base first,
 // then each joint's dofs in order), the resulting JntArray layout is
-// [6 floating-base dofs][42 real dofs in QuickIK's own dof_offset order] --
-// i.e. real dof `d` (0-indexed, QuickIK's flat numbering) lives at KDL q
+// [6 floating-base dofs][42 real dofs in FlexIK's own dof_offset order] --
+// i.e. real dof `d` (0-indexed, FlexIK's flat numbering) lives at KDL q
 // index `kFloatingBaseDofs + d`.
 KdlModel build_model(const BodyPlan &plan) {
   KdlModel m;
@@ -241,7 +241,7 @@ JntArray solve(SolverBundle &sb, const JntArray &q_init, const Frames &target, u
   return q;
 }
 
-// Flat, in-quickik-dof-order neutral angles (BodyPlan itself doesn't carry
+// Flat, in-flexik-dof-order neutral angles (BodyPlan itself doesn't carry
 // them -- only dof axes -- so read them directly from the JSON here).
 std::vector<double> load_neutral_angles(const std::string &path) {
   Json root = parse_json_file(path);
@@ -261,7 +261,7 @@ std::vector<Vec3> to_vec3s(const Json &target_ego) {
 
 // Builds the IK target map: keypoint_segment[i+1] -> Frame(target position,
 // don't-care orientation) for each of the 30 non-root joints, matching
-// QuickIK's convention of a `Missing` root observation (see file header
+// FlexIK's convention of a `Missing` root observation (see file header
 // comment #2 for why orientation is a don't-care here).
 Frames build_target_frames(const KdlModel &model, const std::vector<Vec3> &target_ego) {
   Frames out;
@@ -311,7 +311,7 @@ std::vector<double> bench_single_frame_latency(SolverBundle &sb, const JntArray 
 // over the 300-frame native-rate fixture (frame i seeded from frame i-1's
 // solution).
 std::vector<double> bench_sequence(SolverBundle &sb, const JntArray &q_neutral, const std::vector<Frames> &frames) {
-  // max_iter=10 (not this file's own kMaxIter=100) to match quickik's/RBDL's
+  // max_iter=10 (not this file's own kMaxIter=100) to match flexik's/RBDL's
   // hard iteration cap for the equivalent metric -- see run_body's own
   // single_frame_latency calls and README.md's methodology note. Without
   // this, KDL's warm-started throughput solves can silently run up to 10x
@@ -336,7 +336,7 @@ std::vector<double> bench_sequence(SolverBundle &sb, const JntArray &q_neutral, 
 // Metric 3: multi_thread_throughput_fps -- a longer tiled sequence split
 // into kNThreads contiguous, roughly-equal chunks, each solved on its own
 // std::thread: warm-started within the chunk, cold (neutral pose) at the
-// chunk's start. Simplified vs. QuickIK's overlap-stitched segmented solve
+// chunk's start. Simplified vs. FlexIK's overlap-stitched segmented solve
 // (see README.md's "notes" caveat) -- just plain contiguous chunking, since
 // KDL has no built-in parallel solve to mirror.
 constexpr size_t kNThreads = 8;
@@ -386,28 +386,28 @@ void write_results_json(const std::string &body, double single_frame_latency_us,
       "Orocos KDL has no native floating-base joint or "
       "position-only-IK task; the free-floating root is modeled as 6 "
       "scalar joints in series (TransX/Y/Z, RotZ/Y/X -- a sequential "
-      "Euler-like parametrization, not QuickIK's singularity-free "
+      "Euler-like parametrization, not FlexIK's singularity-free "
       "quaternion), and position-only fitting is emulated by zeroing the "
       "3 rotational rows of TreeIkSolverVel_wdls's task-space weight "
       "matrix per endpoint. Uses a hand-written outer loop (not KDL's own "
       "TreeIkSolverPos_NR_JL, whose only early-stop -- a combined "
       "residual norm over all endpoints -- never triggers on real, "
       "imperfectly-fittable mocap data, so it silently always burns the "
-      "full iteration cap) adding a quickik-tolerance-matched step-size "
+      "full iteration cap) adding a flexik-tolerance-matched step-size "
       "early-stop instead, cutting mean iteration count from the full cap "
       "to ~7 on the fly body with no change in residual accuracy. KDL is "
-      "still far slower than quickik/RBDL on this workload, though -- its "
+      "still far slower than flexik/RBDL on this workload, though -- its "
       "per-iteration cost (a dense SVD over the task-space Jacobian) is "
-      "inherently much higher than RBDL's/quickik's normal-equations solve, "
+      "inherently much higher than RBDL's/flexik's normal-equations solve, "
       "a genuine algorithmic difference, not a tuning artifact. "
       "multi_thread_throughput_fps "
       "uses simple contiguous chunking (8 independent, "
       "internally-warm-started, externally-cold-started chunks), not "
-      "QuickIK's overlap-stitched segmented solve, since KDL has no "
+      "FlexIK's overlap-stitched segmented solve, since KDL has no "
       "parallel solve path to mirror. Both single_frame_latency_us and "
       "single_frame_latency_max_us force max_iter=10 (not this file's own "
       "kMaxIter=100 ceiling, which only bounds the warm-started throughput "
-      "sequence below) so both are comparable to quickik/RBDL/Pinocchio's, "
+      "sequence below) so both are comparable to flexik/RBDL/Pinocchio's, "
       "which also cap at 10; only step_tol differs (kStepTol vs. 0, i.e. "
       "early stopping allowed vs. forced to the full 10 iterations).";
   out << "{\n"
@@ -455,7 +455,7 @@ void run_body(const BodyConfig &body, const std::filesystem::path &assets_dir) {
   Frames target_frames = build_target_frames(sb.model, target);
 
   // max_iter is forced to 10 here (not this file's own kMaxIter=100) to
-  // match QuickIK/RBDL/Pinocchio's shared iteration cap -- early stopping
+  // match FlexIK/RBDL/Pinocchio's shared iteration cap -- early stopping
   // (step_tol=kStepTol, the default) still applies within that budget.
   std::printf("-- single-frame time (latency) --\n");
   double single_frame_latency_us =

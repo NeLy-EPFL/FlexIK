@@ -1,18 +1,18 @@
-//! Correctness cross-check and latency/throughput benchmark for quickik's Rust
-//! API, mirroring `../quickik_python/bench.py` and `../quickik_cpp/bench.cpp`.
+//! Correctness cross-check and latency/throughput benchmark for flexik's Rust
+//! API, mirroring `../flexik_python/bench.py` and `../flexik_cpp/bench.cpp`.
 //! Run from anywhere in the repository with
 //!
-//!     cargo run --release -p quickik-benchmark
+//!     cargo run --release -p flexik-benchmark
 //!
-//! Writes `../plot/results/quickik-rust-<body>.json` per body, plus the 2D
+//! Writes `../plot/results/flexik-rust-<body>.json` per body, plus the 2D
 //! (orthographic XY) results and error distributions for NeuroMechFly that
 //! `../plot/plot_2d_comparison.py` reads.
 
 use std::sync::Arc;
 
-use quickik::body_plan::KinematicTree;
-use quickik_benchmark::observations::ObservationMode;
-use quickik_benchmark::{assets_dir, correctness, errors, fixtures, perf};
+use flexik::body_plan::KinematicTree;
+use flexik_benchmark::observations::ObservationMode;
+use flexik_benchmark::{assets_dir, correctness, errors, fixtures, perf};
 
 /// Each body's name, body plan, and fixtures, relative to `benchmark/assets/`.
 const BODIES: [(&str, &str, &str); 2] = [
@@ -28,7 +28,7 @@ const BODIES: [(&str, &str, &str); 2] = [
     ),
 ];
 
-fn main() -> quickik::Result<()> {
+fn main() -> flexik::Result<()> {
     for (body, body_plan, fixtures) in BODIES {
         println!("===== body: {body} =====\n");
         let tree = Arc::new(KinematicTree::from_json_file(assets_dir().join(body_plan))?);

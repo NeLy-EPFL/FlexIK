@@ -1,4 +1,4 @@
-// Tests for QuickIK's C++ bindings. The solver itself is tested in Rust
+// Tests for FlexIK's C++ bindings. The solver itself is tested in Rust
 // (tests/), so these focus on what the bindings add: conversions, array
 // layouts, error translation, and list types. Most use a "two-joint chain": a
 // root, joint1 and joint2 (each with one Z-axis hinge, joint2's limited to
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 namespace {
 
@@ -35,8 +35,8 @@ int n_failures = 0;
       std::fprintf(stderr, "  FAILED: %s didn't throw (line %d)\n", #expr, \
                    __LINE__);                                              \
       n_failures++;                                                        \
-    } catch (const quickik::Exception& e) {                                \
-      CHECK(e.kind() == quickik::ErrorKind::expected_kind);                \
+    } catch (const flexik::Exception& e) {                                \
+      CHECK(e.kind() == flexik::ErrorKind::expected_kind);                \
     }                                                                      \
   } while (0)
 
@@ -57,15 +57,15 @@ std::string two_joint_chain_json(bool fixed_base = false) {
          ", \"joints\": " + joints + "}";
 }
 
-std::unique_ptr<quickik::KinematicTree> two_joint_chain(
+std::unique_ptr<flexik::KinematicTree> two_joint_chain(
     bool fixed_base = false) {
-  return quickik::unwrap(
-      quickik::KinematicTree::from_json_str(two_joint_chain_json(fixed_base)));
+  return flexik::unwrap(
+      flexik::KinematicTree::from_json_str(two_joint_chain_json(fixed_base)));
 }
 
 // Keypoint positions of the chain with DOF values (a1, a2). A joint's own DOFs
 // only move its descendants, so joint1 stays put.
-std::vector<quickik::Vec3> chain_positions(float a1, float a2) {
+std::vector<flexik::Vec3> chain_positions(float a1, float a2) {
   return {
       {0, 0, 0},
       {1, 0, 0},
@@ -75,9 +75,9 @@ std::vector<quickik::Vec3> chain_positions(float a1, float a2) {
   };
 }
 
-std::unique_ptr<quickik::KeypointObservationList> observations_3d(float a1,
+std::unique_ptr<flexik::KeypointObservationList> observations_3d(float a1,
                                                                   float a2) {
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   auto positions = chain_positions(a1, a2);
   for (size_t joint = 0; joint < positions.size(); joint++) {
     observations->add_position_3d(joint, positions[joint], 1.0f);
@@ -86,14 +86,14 @@ std::unique_ptr<quickik::KeypointObservationList> observations_3d(float a1,
 }
 
 // No priors and no early stopping, so solves converge to an exact fit.
-std::unique_ptr<quickik::SolverConfig> exact_config() {
-  return quickik::SolverConfig::create(20, 0, 0);
+std::unique_ptr<flexik::SolverConfig> exact_config() {
+  return flexik::SolverConfig::create(20, 0, 0);
 }
 
 // A pinhole camera 5 units above the chain, looking down.
-std::unique_ptr<quickik::Projection> camera(float x_offset) {
-  quickik::Mat3 rot{{1, 0, 0}, {0, -1, 0}, {0, 0, -1}};
-  return quickik::Projection::from_pinhole_camera(
+std::unique_ptr<flexik::Projection> camera(float x_offset) {
+  flexik::Mat3 rot{{1, 0, 0}, {0, -1, 0}, {0, 0, -1}};
+  return flexik::Projection::from_pinhole_camera(
       {500, 500, 320, 240, {-x_offset, 0, 5}, rot});
 }
 
@@ -104,8 +104,8 @@ std::pair<float, float> sine_dof_values(size_t t) {
 }
 
 // A sequence of `n_frames` frames of the sine trajectory, observed in 3D.
-std::unique_ptr<quickik::ObservationSequence> sine_sequence(size_t n_frames) {
-  auto observations = quickik::KeypointObservationList::create();
+std::unique_ptr<flexik::ObservationSequence> sine_sequence(size_t n_frames) {
+  auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (size_t t = 0; t < n_frames; t++) {
     auto [a1, a2] = sine_dof_values(t);
@@ -115,8 +115,8 @@ std::unique_ptr<quickik::ObservationSequence> sine_sequence(size_t n_frames) {
     }
     frame_lengths.push_back(positions.size());
   }
-  return quickik::unwrap(
-      quickik::ObservationSequence::from_flat(*observations, frame_lengths));
+  return flexik::unwrap(
+      flexik::ObservationSequence::from_flat(*observations, frame_lengths));
 }
 
 // =============================================================================
@@ -135,26 +135,26 @@ void test_tree_queries() {
 
 void test_errors_become_exceptions() {
   CHECK_THROWS(
-      quickik::unwrap(quickik::KinematicTree::from_json_str("not valid json")),
+      flexik::unwrap(flexik::KinematicTree::from_json_str("not valid json")),
       Json);
-  CHECK_THROWS(quickik::unwrap(
-                   quickik::KinematicTree::from_json_file("/nonexistent.json")),
+  CHECK_THROWS(flexik::unwrap(
+                   flexik::KinematicTree::from_json_file("/nonexistent.json")),
                Io);
 
   // The message is the core error's.
   try {
-    auto config = quickik::SolverConfig::create();
-    quickik::unwrap(config->add_dof_neutral_prior(1.0f));
-    quickik::unwrap(config->add_dof_neutral_prior(1.0f));
+    auto config = flexik::SolverConfig::create();
+    flexik::unwrap(config->add_dof_neutral_prior(1.0f));
+    flexik::unwrap(config->add_dof_neutral_prior(1.0f));
     CHECK(false);
-  } catch (const quickik::Exception& e) {
+  } catch (const flexik::Exception& e) {
     CHECK(std::string(e.what()).find("already added") != std::string::npos);
   }
 }
 
 void test_state_accessors() {
   auto tree = two_joint_chain();
-  auto state = quickik::State::neutral_pose(*tree);
+  auto state = flexik::State::neutral_pose(*tree);
   state->set_root_pos({1, 2, 3});
   CHECK(state->root_pos().z == 3);
   // Normalized: a 90 degree rotation about Z.
@@ -163,9 +163,9 @@ void test_state_accessors() {
   CHECK(near(state->root_quat().z, std::sqrt(0.5f), 1e-6f));
 
   std::vector<float> dof_values{0.4f, 0.3f};
-  quickik::unwrap(state->set_dof_values(dof_values));
+  flexik::unwrap(state->set_dof_values(dof_values));
   CHECK(state->dof_values()[1] == 0.3f);
-  CHECK_THROWS(quickik::unwrap(state->set_dof_values(std::vector<float>{1.0f})),
+  CHECK_THROWS(flexik::unwrap(state->set_dof_values(std::vector<float>{1.0f})),
                InvalidInput);
 
   // Clones are independent.
@@ -176,10 +176,10 @@ void test_state_accessors() {
 
 void test_forward_kinematics() {
   auto tree = two_joint_chain();
-  auto state = quickik::State::neutral_pose(*tree);
-  quickik::unwrap(state->set_dof_values(std::vector<float>{0.4f, 0.3f}));
-  auto workspace = quickik::ForwardKinematicsWorkspace::create(*tree);
-  quickik::unwrap(quickik::forward_kinematics(*workspace, *state));
+  auto state = flexik::State::neutral_pose(*tree);
+  flexik::unwrap(state->set_dof_values(std::vector<float>{0.4f, 0.3f}));
+  auto workspace = flexik::ForwardKinematicsWorkspace::create(*tree);
+  flexik::unwrap(flexik::forward_kinematics(*workspace, *state));
 
   auto positions = workspace->keypoint_positions();
   auto expected = chain_positions(0.4f, 0.3f);
@@ -191,12 +191,12 @@ void test_forward_kinematics() {
 
   // A state of a tree with a different number of DOFs.
   auto other_tree =
-      quickik::unwrap(quickik::KinematicTree::from_json_str(R"JSON({"joints": [
+      flexik::unwrap(flexik::KinematicTree::from_json_str(R"JSON({"joints": [
     {"name": "root", "parent": null, "offset_pos": [0, 0, 0], "offset_quat": [1, 0, 0, 0], "dofs": []}
   ]})JSON"));
-  auto other_state = quickik::State::neutral_pose(*other_tree);
+  auto other_state = flexik::State::neutral_pose(*other_tree);
   CHECK_THROWS(
-      quickik::unwrap(quickik::forward_kinematics(*workspace, *other_state)),
+      flexik::unwrap(flexik::forward_kinematics(*workspace, *other_state)),
       InvalidInput);
 }
 
@@ -205,7 +205,7 @@ void test_forward_kinematics() {
 // =============================================================================
 
 void test_projections() {
-  auto ortho = quickik::Projection::from_orthographic_view_xy({2, {10, 20}});
+  auto ortho = flexik::Projection::from_orthographic_view_xy({2, {10, 20}});
   auto uv = ortho->project({1, 2, 3});
   CHECK(uv.x == 12 && uv.y == 24);
   CHECK(!ortho->as_pinhole_camera().has_value());
@@ -213,8 +213,8 @@ void test_projections() {
 
   // A camera at the origin looking along +Z, rotated 90 degrees about Z, so a
   // wrong row/column order of the rotation matrix would flip the result.
-  quickik::Mat3 rot{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}};
-  auto cam = quickik::Projection::from_pinhole_camera(
+  flexik::Mat3 rot{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}};
+  auto cam = flexik::Projection::from_pinhole_camera(
       {100, 100, 0, 0, {0, 0, 0}, rot});
   uv = cam->project({1, 0, 1});
   CHECK(near(uv.x, 0) && near(uv.y, -100));
@@ -225,20 +225,20 @@ void test_projections() {
 
 void test_sequence_construction_checks_lengths() {
   auto observations = observations_3d(0, 0);
-  auto sequence = quickik::unwrap(quickik::ObservationSequence::from_flat(
+  auto sequence = flexik::unwrap(flexik::ObservationSequence::from_flat(
       *observations, std::vector<size_t>{1, 3}));
   CHECK(sequence->len() == 2);
-  CHECK_THROWS(quickik::unwrap(quickik::ObservationSequence::from_flat(
+  CHECK_THROWS(flexik::unwrap(flexik::ObservationSequence::from_flat(
                    *observations, std::vector<size_t>{1, 2})),
                InvalidInput);
 
   std::vector<float> pos_3d(5 * 4 * 3), weights_3d(5 * 4, 1.0f);
-  std::vector<const quickik::Projection*> no_projections;
-  sequence = quickik::unwrap(quickik::ObservationSequence::from_arrays(
+  std::vector<const flexik::Projection*> no_projections;
+  sequence = flexik::unwrap(flexik::ObservationSequence::from_arrays(
       5, 4, pos_3d, weights_3d, no_projections, std::nullopt, std::nullopt));
   CHECK(sequence->len() == 5);
   weights_3d.pop_back();
-  CHECK_THROWS(quickik::unwrap(quickik::ObservationSequence::from_arrays(
+  CHECK_THROWS(flexik::unwrap(flexik::ObservationSequence::from_arrays(
                    5, 4, pos_3d, weights_3d, no_projections, std::nullopt,
                    std::nullopt)),
                InvalidInput);
@@ -250,10 +250,10 @@ void test_sequence_construction_checks_lengths() {
 
 void test_single_frame_solver_from_3d() {
   auto tree = two_joint_chain();
-  auto solver = quickik::unwrap(
-      quickik::SingleFrameSolver::create(*tree, *exact_config()));
-  auto state = quickik::State::neutral_pose(*tree);
-  auto result = quickik::unwrap(
+  auto solver = flexik::unwrap(
+      flexik::SingleFrameSolver::create(*tree, *exact_config()));
+  auto state = flexik::State::neutral_pose(*tree);
+  auto result = flexik::unwrap(
       solver->solve(*state, *observations_3d(0.4f, 0.3f), false, true));
 
   auto dof_values = result->state().dof_values();
@@ -268,10 +268,10 @@ void test_single_frame_solver_from_3d() {
 
 void test_single_frame_solver_gradients_are_row_major() {
   auto tree = two_joint_chain();
-  auto solver = quickik::unwrap(
-      quickik::SingleFrameSolver::create(*tree, *exact_config()));
-  auto state = quickik::State::neutral_pose(*tree);
-  auto result = quickik::unwrap(
+  auto solver = flexik::unwrap(
+      flexik::SingleFrameSolver::create(*tree, *exact_config()));
+  auto state = flexik::State::neutral_pose(*tree);
+  auto result = flexik::unwrap(
       solver->solve(*state, *observations_3d(0.4f, 0.3f), true, false));
   const size_t n_rows = 12, dim = tree->state_dim();
   auto jacobian = *result->jacobian();
@@ -301,10 +301,10 @@ void test_single_frame_solver_gradients_are_row_major() {
 void test_single_frame_solver_from_two_cameras() {
   // 2D observations from two projections mixed in one frame.
   auto tree = two_joint_chain();
-  std::vector<std::unique_ptr<quickik::Projection>> cameras;
+  std::vector<std::unique_ptr<flexik::Projection>> cameras;
   cameras.push_back(camera(-1));
   cameras.push_back(camera(1));
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   auto positions = chain_positions(0.2f, -0.3f);
   for (const auto& cam : cameras) {
     for (size_t joint = 0; joint < positions.size(); joint++) {
@@ -314,11 +314,11 @@ void test_single_frame_solver_from_two_cameras() {
   }
   CHECK(observations->len() == 8);
 
-  auto solver = quickik::unwrap(
-      quickik::SingleFrameSolver::create(*tree, *exact_config()));
-  auto state = quickik::State::neutral_pose(*tree);
+  auto solver = flexik::unwrap(
+      flexik::SingleFrameSolver::create(*tree, *exact_config()));
+  auto state = flexik::State::neutral_pose(*tree);
   auto result =
-      quickik::unwrap(solver->solve(*state, *observations, true, false));
+      flexik::unwrap(solver->solve(*state, *observations, true, false));
   CHECK(near(state->dof_values()[0], 0.2f) &&
         near(state->dof_values()[1], -0.3f));
   // 2 rows per 2D observation.
@@ -327,15 +327,15 @@ void test_single_frame_solver_from_two_cameras() {
 
 void test_solver_creation_errors() {
   auto tree = two_joint_chain();
-  auto config = quickik::SolverConfig::create();
-  quickik::unwrap(config->add_dof_smoothness_prior(1.0f));
+  auto config = flexik::SolverConfig::create();
+  flexik::unwrap(config->add_dof_smoothness_prior(1.0f));
   CHECK_THROWS(
-      quickik::unwrap(quickik::SingleFrameSolver::create(*tree, *config)),
+      flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config)),
       InvalidInput);
 
-  auto root_prior_config = quickik::SolverConfig::create();
-  quickik::unwrap(root_prior_config->add_root_smoothness_prior(1.0f, 1.0f));
-  CHECK_THROWS(quickik::unwrap(quickik::SequentialSolver::create(
+  auto root_prior_config = flexik::SolverConfig::create();
+  flexik::unwrap(root_prior_config->add_root_smoothness_prior(1.0f, 1.0f));
+  CHECK_THROWS(flexik::unwrap(flexik::SequentialSolver::create(
                    *two_joint_chain(true), *root_prior_config, nullptr)),
                InvalidInput);
 }
@@ -343,13 +343,13 @@ void test_solver_creation_errors() {
 void test_sequential_solver_step_solve_and_solve_parallel_agree() {
   const size_t n_frames = 40;
   auto tree = two_joint_chain();
-  auto config = quickik::SolverConfig::create();
-  quickik::unwrap(config->add_dof_smoothness_prior(1e-3f));
+  auto config = flexik::SolverConfig::create();
+  flexik::unwrap(config->add_dof_smoothness_prior(1e-3f));
   auto sequence = sine_sequence(n_frames);
 
-  auto solver = quickik::unwrap(
-      quickik::SequentialSolver::create(*tree, *config, nullptr));
-  auto solved = quickik::unwrap(solver->solve(*sequence, false, false));
+  auto solver = flexik::unwrap(
+      flexik::SequentialSolver::create(*tree, *config, nullptr));
+  auto solved = flexik::unwrap(solver->solve(*sequence, false, false));
   CHECK(solved->len() == n_frames);
   // The running state ends at the last frame.
   CHECK(solver->state()->dof_values()[0] ==
@@ -364,27 +364,27 @@ void test_sequential_solver_step_solve_and_solve_parallel_agree() {
       pos_3d.insert(pos_3d.end(), {p.x, p.y, p.z});
     }
   }
-  std::vector<const quickik::Projection*> no_projections;
-  auto from_arrays = quickik::unwrap(quickik::ObservationSequence::from_arrays(
+  std::vector<const flexik::Projection*> no_projections;
+  auto from_arrays = flexik::unwrap(flexik::ObservationSequence::from_arrays(
       n_frames, 4, pos_3d, weights_3d, no_projections, std::nullopt,
       std::nullopt));
-  quickik::unwrap(solver->reset(nullptr));
+  flexik::unwrap(solver->reset(nullptr));
   auto solved_from_arrays =
-      quickik::unwrap(solver->solve(*from_arrays, false, false));
+      flexik::unwrap(solver->solve(*from_arrays, false, false));
   CHECK((*solved_from_arrays)[n_frames - 1]->state().dof_values()[1] ==
         (*solved)[n_frames - 1]->state().dof_values()[1]);
 
-  quickik::unwrap(solver->reset(nullptr));
+  flexik::unwrap(solver->reset(nullptr));
   std::vector<float> stepped;
   for (size_t t = 0; t < n_frames; t++) {
     auto [a1, a2] = sine_dof_values(t);
     auto result =
-        quickik::unwrap(solver->step(*observations_3d(a1, a2), false, false));
+        flexik::unwrap(solver->step(*observations_3d(a1, a2), false, false));
     stepped.push_back(result->state().dof_values()[0]);
   }
 
   auto parallel =
-      quickik::unwrap(solver->solve_parallel(*sequence, 4, 5, false, false));
+      flexik::unwrap(solver->solve_parallel(*sequence, 4, 5, false, false));
   size_t t = 0;
   for (const auto& result : *parallel) {
     float expected = sine_dof_values(t).first;
@@ -394,17 +394,17 @@ void test_sequential_solver_step_solve_and_solve_parallel_agree() {
   }
   CHECK(t == n_frames);
   CHECK_THROWS(
-      quickik::unwrap(solver->solve_parallel(*sequence, 0, 0, false, false)),
+      flexik::unwrap(solver->solve_parallel(*sequence, 0, 0, false, false)),
       InvalidInput);
 }
 
 void test_sequential_solver_initial_state() {
   auto tree = two_joint_chain();
-  auto initial_state = quickik::State::neutral_pose(*tree);
+  auto initial_state = flexik::State::neutral_pose(*tree);
   initial_state->set_root_pos({0, 0, 7});
-  auto config = quickik::SolverConfig::create();
-  auto solver = quickik::unwrap(
-      quickik::SequentialSolver::create(*tree, *config, initial_state.get()));
+  auto config = flexik::SolverConfig::create();
+  auto solver = flexik::unwrap(
+      flexik::SequentialSolver::create(*tree, *config, initial_state.get()));
   CHECK(solver->state()->root_pos().z == 7);
   // A copy: changing the original afterwards doesn't affect the solver.
   initial_state->set_root_pos({0, 0, 0});

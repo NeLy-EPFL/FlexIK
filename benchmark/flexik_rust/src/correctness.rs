@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
+use flexik::body_plan::KinematicTree;
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SingleFrameSolver;
+use flexik::state::State;
 use nalgebra::Vector3;
-use quickik::body_plan::KinematicTree;
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SingleFrameSolver;
-use quickik::state::State;
 
 use crate::fixtures::{Fixtures, RealFrame, SyntheticFrame};
 use crate::observations::ObservationMode;
@@ -46,7 +46,7 @@ fn run_synthetic_frames(
     tree: &Arc<KinematicTree>,
     frames: &[SyntheticFrame],
     mode: &ObservationMode,
-) -> quickik::Result<()> {
+) -> flexik::Result<()> {
     println!(
         "== Synthetic exact-fit frames (bug hunt), {} ==",
         mode.label()
@@ -83,13 +83,13 @@ fn run_synthetic_frames(
 }
 
 /// Real (noisy) mocap frames, warm-started frame to frame like real usage.
-/// Reports quickik's fit residual and, where the fixtures carry flygym.ik's
+/// Reports flexik's fit residual and, where the fixtures carry flygym.ik's
 /// reconstruction, the distance to it.
 fn run_real_frames(
     tree: &Arc<KinematicTree>,
     frames: &[RealFrame],
     mode: &ObservationMode,
-) -> quickik::Result<()> {
+) -> flexik::Result<()> {
     println!(
         "== Real mocap frames (cross-solver vs. flygym.ik), {} ==",
         mode.label()
@@ -119,7 +119,7 @@ fn run_real_frames(
     let max_of = |v: &[f32]| v.iter().copied().fold(0.0, f32::max);
     println!("over {} frames:", frames.len());
     println!(
-        "  quickik fit residual to target:        rms={:.5}  mean={:.5}  max={:.5}",
+        "  flexik fit residual to target:        rms={:.5}  mean={:.5}  max={:.5}",
         rms_of(&fit_rms),
         mean(&fit_rms),
         max_of(&fit_max)
@@ -141,7 +141,7 @@ pub fn run(
     tree: &Arc<KinematicTree>,
     fixtures: &Fixtures,
     mode: &ObservationMode,
-) -> quickik::Result<()> {
+) -> flexik::Result<()> {
     run_synthetic_frames(tree, &fixtures.synthetic_frames, mode)?;
     run_real_frames(tree, &fixtures.real_frames, mode)
 }

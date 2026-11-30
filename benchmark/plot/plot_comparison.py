@@ -26,7 +26,7 @@ from pathlib import Path
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# QuickIK/RBDL/Pinocchio all cap their Gauss-Newton solve at this many
+# FlexIK/RBDL/Pinocchio all cap their Gauss-Newton solve at this many
 # iterations by default (early-stop tolerances usually trigger sooner); KDL
 # uses a higher nominal cap but converges within the same range in practice
 # (see extern/kdl/README.md).
@@ -94,9 +94,9 @@ METRICS = [
 # Explicit display order (not alphabetical): language variants of the same
 # library grouped together, fastest-per-library first.
 ORDER = [
-    "quickik-rust",
-    "quickik-cpp",
-    "quickik-python",
+    "flexik-rust",
+    "flexik-cpp",
+    "flexik-python",
     "rbdl",
     "rbdl-python",
     "pinocchio-cpp",
@@ -104,9 +104,9 @@ ORDER = [
     "kdl",
 ]
 DISPLAY_NAMES = {
-    "quickik-rust": "QuickIK (Rust)",
-    "quickik-python": "QuickIK (Python)",
-    "quickik-cpp": "QuickIK (C++)",
+    "flexik-rust": "FlexIK (Rust)",
+    "flexik-python": "FlexIK (Python)",
+    "flexik-cpp": "FlexIK (C++)",
     "kdl": "KDL",
     "pinocchio": "Pinocchio (Python)",
     "pinocchio-cpp": "Pinocchio (C++)",
@@ -114,20 +114,20 @@ DISPLAY_NAMES = {
     "rbdl-python": "RBDL (Python)",
 }
 # Bar color now encodes which body a bar belongs to (every library's bar
-# pair uses the same two colors); QuickIK is instead called out via
-# HIGHLIGHT_COLOR, QUICKIK_ALPHA/OTHER_ALPHA, and bold text below, since it
+# pair uses the same two colors); FlexIK is instead called out via
+# HIGHLIGHT_COLOR, FLEXIK_ALPHA/OTHER_ALPHA, and bold text below, since it
 # no longer has a color of its own.
 NEUROMECHFLY_COLOR = "#4051b5"
 G1_COLOR = "#2fb170"
-# Background band behind QuickIK's bars (its 3 language variants, 2 bars --
+# Background band behind FlexIK's bars (its 3 language variants, 2 bars --
 # one per body -- each), since color no longer distinguishes it. zorder=0,
 # entirely behind the (zorder=3) bars, so it only ever shows through the
 # gaps between and around them.
 HIGHLIGHT_COLOR = "#ffec3d"
 HIGHLIGHT_ALPHA = 0.3
-# QuickIK's bars are fully opaque; every other library's are dimmed, one
-# more way (besides HIGHLIGHT_COLOR and bold text) that QuickIK stands out.
-QUICKIK_ALPHA = 1.0
+# FlexIK's bars are fully opaque; every other library's are dimmed, one
+# more way (besides HIGHLIGHT_COLOR and bold text) that FlexIK stands out.
+FLEXIK_ALPHA = 1.0
 OTHER_ALPHA = 0.5
 TEXT_NUMBER_FONTSIZE = 8
 # Open Sans isn't bundled with matplotlib (unlike DejaVu Sans, its default);
@@ -155,15 +155,15 @@ def load_results():
     all_results = []
     for path in sorted(RESULTS_DIR.glob("*.json")):
         data = json.loads(path.read_text())
-        # quickik-scaling.json is a list of weak-scaling data points (see
+        # flexik-scaling.json is a list of weak-scaling data points (see
         # plot_scaling.py), not a single-library result -- skip it here.
         # errors-<body>.json is plot_2d_comparison.py's own per-frame
         # fit-residual distribution data (no "name"/"formulation" keys),
         # not a per-library result either -- skip that too. So is
-        # quickik-rust-2d-xyview-<body>.json (an "observation" override of
-        # quickik-rust's own 3D result, also only used by
+        # flexik-rust-2d-xyview-<body>.json (an "observation" override of
+        # flexik-rust's own 3D result, also only used by
         # plot_2d_comparison.py) -- without this it'd show up here as a
-        # second, indistinguishable "quickik-rust" row.
+        # second, indistinguishable "flexik-rust" row.
         if isinstance(data, dict) and "name" in data and "observation" not in data:
             all_results.append(data)
     included = [r for r in all_results if r.get("formulation") == "whole-tree"]
@@ -330,7 +330,7 @@ def draw_body_bars(
     plain "xxx unit", no parens. Bars start at `left` (the axis' lower limit
     on a log-x chart, where 0 isn't drawable) and end at their value.
 
-    Every QuickIK bar is drawn at QUICKIK_ALPHA with its value label bold;
+    Every FlexIK bar is drawn at FLEXIK_ALPHA with its value label bold;
     every other library's bar gets OTHER_ALPHA and a plain-weight label.
 
     Returns the widest x-extent actually drawn (unpadded, so the caller
@@ -350,9 +350,9 @@ def draw_body_bars(
     widths = [v - left for v in values]
     bars = ax.barh(ys, widths, left=left, height=BAR_HEIGHT, color=color, zorder=3)
     for bar, (_, lib, value) in zip(bars, present, strict=True):
-        is_quickik = lib.startswith("quickik-")
-        bar.set_alpha(QUICKIK_ALPHA if is_quickik else OTHER_ALPHA)
-        weight = "bold" if is_quickik else "normal"
+        is_flexik = lib.startswith("flexik-")
+        bar.set_alpha(FLEXIK_ALPHA if is_flexik else OTHER_ALPHA)
+        weight = "bold" if is_flexik else "normal"
         ax.annotate(
             format_value(value, unit, small_unit),
             (value, bar.get_y() + bar.get_height() / 2),
@@ -413,10 +413,10 @@ def plot_chart(results_by_body, log_x=False):
         bottom=0.045,
     )
 
-    # QuickIK's 3 language variants (6 bars: NeuroMechFly + G1 each) sit last
+    # FlexIK's 3 language variants (6 bars: NeuroMechFly + G1 each) sit last
     # in ordered_libs (ORDER's first 3, after the top-to-bottom reversal),
     # i.e. the topmost groups in every panel.
-    quickik_count = sum(1 for n in ordered_libs if n.startswith("quickik-"))
+    flexik_count = sum(1 for n in ordered_libs if n.startswith("flexik-"))
 
     for metric in METRICS:
         ax = axes[metric["row"]]
@@ -469,9 +469,9 @@ def plot_chart(results_by_body, log_x=False):
             ax.set_title(f"{title}\n(no data)")
             continue
 
-        if quickik_count:
+        if flexik_count:
             ax.axhspan(
-                len(ordered_libs) - quickik_count - 0.5,
+                len(ordered_libs) - flexik_count - 0.5,
                 len(ordered_libs) - 1 + 0.5,
                 color=HIGHLIGHT_COLOR,
                 alpha=HIGHLIGHT_ALPHA,
@@ -481,9 +481,9 @@ def plot_chart(results_by_body, log_x=False):
         ax.set_title(title)
         ax.set_xlabel(xlabel)
         ax.set_yticks(group_ys, labels=display_names, va="center")
-        # QuickIK's groups sit last in ordered_libs (see quickik_count
+        # FlexIK's groups sit last in ordered_libs (see flexik_count
         # above); bold their labels the same way their bar values are bold.
-        for label in ax.get_yticklabels()[len(ordered_libs) - quickik_count :]:
+        for label in ax.get_yticklabels()[len(ordered_libs) - flexik_count :]:
             label.set_fontweight("bold")
         ax.set_ylim(-0.5, len(ordered_libs) - 1 + 0.5)
         despine(ax)

@@ -12,9 +12,9 @@ use crate::to_py_err;
 /// starts from the previous frame's solution, which is also the smoothness
 /// priors' target. Construct one per independent stream (e.g. per tracked
 /// subject).
-#[pyclass(module = "quickik")]
+#[pyclass(module = "flexik")]
 pub(crate) struct SequentialSolver {
-    inner: quickik_core::sequential_solver::SequentialSolver,
+    inner: flexik_core::sequential_solver::SequentialSolver,
 }
 
 #[pymethods]
@@ -29,7 +29,7 @@ impl SequentialSolver {
         config: SolverConfig,
         initial_state: Option<State>,
     ) -> PyResult<Self> {
-        let solver = quickik_core::sequential_solver::SequentialSolver::new(
+        let solver = flexik_core::sequential_solver::SequentialSolver::new(
             &kinematic_tree.inner,
             &config.inner,
             initial_state.map(|state| state.inner),

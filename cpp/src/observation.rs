@@ -1,9 +1,9 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     use std::sync::Arc;
 
-    use quickik_core::observation;
+    use flexik_core::observation;
 
     use crate::error::ffi::Error;
     use crate::geometry::ffi::{Mat3, Vec2, Vec3};

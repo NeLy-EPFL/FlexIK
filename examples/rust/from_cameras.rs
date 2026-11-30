@@ -11,7 +11,7 @@
 //!   pinhole cameras)
 //!
 //! To run this example (from anywhere in the repository):
-//!   cargo run --release -p quickik --example from_cameras -- <body>
+//!   cargo run --release -p flexik --example from_cameras -- <body>
 //! where <body> is one of "neuromechfly" or "g1". Results will be saved to
 //! examples/rust/output/from_cameras_<body>.json
 //!
@@ -24,11 +24,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use flexik::body_plan::KinematicTree;
+use flexik::observation::{KeypointObservation, ObservationSequence, PinholeCamera, Projection};
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SolverConfig;
 use nalgebra::{Matrix3, Vector3};
-use quickik::body_plan::KinematicTree;
-use quickik::observation::{KeypointObservation, ObservationSequence, PinholeCamera, Projection};
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SolverConfig;
 
 // Data utilities for the specific demos
 mod util;
@@ -41,7 +41,7 @@ fn run_ik_from_camera_obs(
     focal_length: f32,
     image_size: [f32; 2],
     prior_weight: f32,
-) -> quickik::Result<IkOutput> {
+) -> flexik::Result<IkOutput> {
     // ===== Step 1: Load the body plan ========================================
     let tree = Arc::new(KinematicTree::from_json_file(body_plan_path)?);
 
@@ -94,7 +94,7 @@ fn run_ik_from_camera_obs(
     })
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 /// Emulates two cameras, 45 degrees to the front left and front right of the body (which faces
 /// +x), at `distance` from the trajectory's average position and looking horizontally at it.
@@ -159,7 +159,7 @@ fn make_pinhole_camera(
     )
 }
 
-fn main() -> quickik::Result<()> {
+fn main() -> flexik::Result<()> {
     let body = std::env::args()
         .nth(1)
         .expect("usage: from_cameras <neuromechfly|g1>");

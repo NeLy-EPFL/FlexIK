@@ -10,7 +10,7 @@ use pyo3::pyclass_init::PyClassInitializer;
 
 use crate::{matrix_to_py, to_matrix3, to_py_err, to_vector, vector_to_py};
 
-use quickik_core::observation::{ObservedPosition, Projection as CoreProjection};
+use flexik_core::observation::{ObservedPosition, Projection as CoreProjection};
 
 // =============================================================================
 //  Projections
@@ -22,7 +22,7 @@ use quickik_core::observation::{ObservedPosition, Projection as CoreProjection};
 ///
 /// Build each projection (e.g. each camera) once and pass the same object to
 /// every observation made with it.
-#[pyclass(module = "quickik", subclass, frozen)]
+#[pyclass(module = "flexik", subclass, frozen)]
 pub(crate) struct Projection {
     pub(crate) inner: Arc<CoreProjection>,
 }
@@ -54,9 +54,9 @@ impl Projection {
 /// A pinhole camera, for keypoints observed as pixel coordinates:
 /// `p_cam = world2cam_rot_mat @ p_world + world2cam_pos`, then
 /// `uv = (fx * x / z + cx, fy * y / z + cy)`.
-#[pyclass(module = "quickik", extends = Projection, frozen)]
+#[pyclass(module = "flexik", extends = Projection, frozen)]
 pub(crate) struct PinholeCamera {
-    camera: quickik_core::observation::PinholeCamera,
+    camera: flexik_core::observation::PinholeCamera,
 }
 
 #[pymethods]
@@ -73,7 +73,7 @@ impl PinholeCamera {
         world2cam_pos: PyArrayLike1<'_, f32, AllowTypeChange>,
         world2cam_rot_mat: PyArrayLike2<'_, f32, AllowTypeChange>,
     ) -> PyResult<PyClassInitializer<Self>> {
-        let camera = quickik_core::observation::PinholeCamera::new(
+        let camera = flexik_core::observation::PinholeCamera::new(
             fx,
             fy,
             cx,
@@ -119,9 +119,9 @@ impl PinholeCamera {
 }
 
 /// An orthographic view along world Z: `uv = scale * (x, y) + offset`.
-#[pyclass(module = "quickik", extends = Projection, frozen)]
+#[pyclass(module = "flexik", extends = Projection, frozen)]
 pub(crate) struct OrthographicViewXY {
-    view: quickik_core::observation::OrthographicViewXY,
+    view: flexik_core::observation::OrthographicViewXY,
 }
 
 #[pymethods]
@@ -136,7 +136,7 @@ impl OrthographicViewXY {
             Some(offset) => Vector2::from(to_vector::<2>(offset, "offset")?),
             None => Vector2::zeros(),
         };
-        let view = quickik_core::observation::OrthographicViewXY::new(scale, offset);
+        let view = flexik_core::observation::OrthographicViewXY::new(scale, offset);
         let base = Projection {
             inner: Arc::new(view.into()),
         };
@@ -179,9 +179,9 @@ fn projection_to_py(py: Python<'_>, projection: &Arc<CoreProjection>) -> PyResul
 /// number of times (e.g. once per camera) or not at all (e.g. occluded): leave
 /// missing keypoints out. An observation with weight 0 contributes nothing to
 /// the solve but still gets its rows in `SolverResult.jacobian`.
-#[pyclass(module = "quickik", frozen)]
+#[pyclass(module = "flexik", frozen)]
 pub(crate) struct KeypointObservation {
-    pub(crate) inner: quickik_core::observation::KeypointObservation,
+    pub(crate) inner: flexik_core::observation::KeypointObservation,
 }
 
 #[pymethods]
@@ -198,7 +198,7 @@ impl KeypointObservation {
     ) -> PyResult<Self> {
         let pos = Vector3::from(to_vector::<3>(pos, "pos")?);
         Ok(KeypointObservation {
-            inner: quickik_core::observation::KeypointObservation::position_3d(
+            inner: flexik_core::observation::KeypointObservation::position_3d(
                 joint_idx, pos, weight,
             ),
         })
@@ -216,7 +216,7 @@ impl KeypointObservation {
     ) -> PyResult<Self> {
         let pos = Vector2::from(to_vector::<2>(pos, "pos")?);
         Ok(KeypointObservation {
-            inner: quickik_core::observation::KeypointObservation::position_2d(
+            inner: flexik_core::observation::KeypointObservation::position_2d(
                 joint_idx,
                 pos,
                 Arc::clone(&projection.inner),
@@ -261,7 +261,7 @@ impl KeypointObservation {
     }
 }
 
-type CoreObservation = quickik_core::observation::KeypointObservation;
+type CoreObservation = flexik_core::observation::KeypointObservation;
 
 /// Converts Python observations (e.g. one frame's) to the core type.
 pub(crate) fn extract(observations: Vec<PyRef<'_, KeypointObservation>>) -> Vec<CoreObservation> {
@@ -277,9 +277,9 @@ pub(crate) fn extract(observations: Vec<PyRef<'_, KeypointObservation>>) -> Vec<
 
 /// Many frames of observations, e.g. a recording (for `SequentialSolver`) or a
 /// batch of independent items (for `BatchedSolver`). Immutable.
-#[pyclass(module = "quickik", frozen)]
+#[pyclass(module = "flexik", frozen)]
 pub(crate) struct ObservationSequence {
-    pub(crate) inner: quickik_core::observation::ObservationSequence,
+    pub(crate) inner: flexik_core::observation::ObservationSequence,
 }
 
 #[pymethods]
@@ -290,7 +290,7 @@ impl ObservationSequence {
     fn from_lists(frames: Vec<Vec<PyRef<'_, KeypointObservation>>>) -> Self {
         let frames = frames.into_iter().map(extract).collect();
         ObservationSequence {
-            inner: quickik_core::observation::ObservationSequence::from_lists(frames),
+            inner: flexik_core::observation::ObservationSequence::from_lists(frames),
         }
     }
 
@@ -302,7 +302,7 @@ impl ObservationSequence {
         observations: Vec<PyRef<'_, KeypointObservation>>,
         frame_lengths: Vec<usize>,
     ) -> PyResult<Self> {
-        let sequence = quickik_core::observation::ObservationSequence::from_flat(
+        let sequence = flexik_core::observation::ObservationSequence::from_flat(
             extract(observations),
             &frame_lengths,
         );
@@ -367,7 +367,7 @@ impl ObservationSequence {
         let pos_2d = pos_2d.as_ref().map(|a| contiguous(a.as_array()));
         let weights_2d = weights_2d.as_ref().map(|a| contiguous(a.as_array()));
         let projections: Vec<_> = projections.iter().map(|p| Arc::clone(&p.inner)).collect();
-        let sequence = quickik_core::observation::ObservationSequence::from_arrays(
+        let sequence = flexik_core::observation::ObservationSequence::from_arrays(
             n_frames,
             n_joints,
             pos_3d.as_ref().map(as_slice),

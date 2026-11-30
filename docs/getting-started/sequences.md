@@ -1,8 +1,8 @@
 # Solve sequences of frames
 
-Real tracking data is typically a sequence of frames depicting continuous motion, so the previous frame's solved pose is almost always an excellent starting guess for the next one. QuickIK's `SequentialSolver` automates this warm-starting, so the solver almost always converges faster. Knowing the previous frame also enables the smoothness priors (`add_dof_smoothness_prior`/`add_root_smoothness_prior`, see ["Priors"](single-frame.md#priors)), which favor smooth motion over frame-to-frame jitter.
+Real tracking data is typically a sequence of frames depicting continuous motion, so the previous frame's solved pose is almost always an excellent starting guess for the next one. FlexIK's `SequentialSolver` automates this warm-starting, so the solver almost always converges faster. Knowing the previous frame also enables the smoothness priors (`add_dof_smoothness_prior`/`add_root_smoothness_prior`, see ["Priors"](single-frame.md#priors)), which favor smooth motion over frame-to-frame jitter.
 
-Complete programs fitting a recorded trajectory in each language are available in [`examples/`](https://github.com/NeLy-EPFL/quickik/tree/main/examples).
+Complete programs fitting a recorded trajectory in each language are available in [`examples/`](https://github.com/NeLy-EPFL/flexik/tree/main/examples).
 
 ## Solving a whole sequence in one call
 
@@ -12,10 +12,10 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     ```rust
     use std::sync::Arc;
-    use quickik::body_plan::KinematicTree;
-    use quickik::observation::{KeypointObservation, ObservationSequence};
-    use quickik::sequential_solver::SequentialSolver;
-    use quickik::solver::SolverConfig;
+    use flexik::body_plan::KinematicTree;
+    use flexik::observation::{KeypointObservation, ObservationSequence};
+    use flexik::sequential_solver::SequentialSolver;
+    use flexik::solver::SolverConfig;
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();
@@ -32,48 +32,48 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 === "Python"
 
     ```python
-    import quickik
+    import flexik
 
-    tree = quickik.KinematicTree.from_json_file("body_plan.json")
-    config = quickik.SolverConfig()
+    tree = flexik.KinematicTree.from_json_file("body_plan.json")
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(1e-3)  # favor natural poses
     config.add_dof_smoothness_prior(1e-3)  # favor smooth motion
-    solver = quickik.SequentialSolver(tree, config)  # starts at neutral pose by default
+    solver = flexik.SequentialSolver(tree, config)  # starts at neutral pose by default
 
     # frames: list of lists of KeypointObservation, one inner list per frame
     frames = ...
 
-    results = solver.solve(quickik.ObservationSequence.from_lists(frames))
+    results = solver.solve(flexik.ObservationSequence.from_lists(frames))
     ```
 
     !!! note "Building sequences from arrays"
         Constructing one Python `KeypointObservation` per keypoint per frame dominates the call overhead for long recordings. If every frame observes the same keypoints, `ObservationSequence.from_arrays` builds the sequence directly from NumPy arrays instead: `pos_3d` of shape `(n_frames, n_joints, 3)` and `weights_3d` of shape `(n_frames, n_joints)`, both in the body plan's joint order. A weight that isn't positive (including NaN) marks a missing keypoint.
 
         ```python
-        sequence = quickik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
+        sequence = flexik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
         ```
 
 === "C++"
 
     ```cpp
-    #include "quickik.hpp"
+    #include "flexik.hpp"
 
-    auto tree = quickik::unwrap(quickik::KinematicTree::from_json_file("body_plan.json"));
-    auto config = quickik::SolverConfig::create();
-    quickik::unwrap(config->add_dof_neutral_prior(1e-3f));  // favor natural poses
-    quickik::unwrap(config->add_dof_smoothness_prior(1e-3f));  // favor smooth motion
+    auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
+    auto config = flexik::SolverConfig::create();
+    flexik::unwrap(config->add_dof_neutral_prior(1e-3f));  // favor natural poses
+    flexik::unwrap(config->add_dof_smoothness_prior(1e-3f));  // favor smooth motion
     // nullptr: start at neutral pose
-    auto solver = quickik::unwrap(quickik::SequentialSolver::create(*tree, *config, nullptr));
+    auto solver = flexik::unwrap(flexik::SequentialSolver::create(*tree, *config, nullptr));
 
     // One list holding every frame's observations back to back, and how many
     // of them belong to each frame
-    auto observations = quickik::KeypointObservationList::create();
+    auto observations = flexik::KeypointObservationList::create();
     std::vector<size_t> frame_lengths;
     ...
 
-    auto sequence = quickik::unwrap(
-        quickik::ObservationSequence::from_flat(*observations, frame_lengths));
-    auto results = quickik::unwrap(solver->solve(*sequence, false, false));
+    auto sequence = flexik::unwrap(
+        flexik::ObservationSequence::from_flat(*observations, frame_lengths));
+    auto results = flexik::unwrap(solver->solve(*sequence, false, false));
     for (const auto& result : *results) {
         auto dof_values = result.state().dof_values();
     }
@@ -102,7 +102,7 @@ When frames arrive one at a time (e.g., from a live camera), call `step` with ea
 === "C++"
 
     ```cpp
-    auto result = quickik::unwrap(solver->step(*observations, false, false));
+    auto result = flexik::unwrap(solver->step(*observations, false, false));
     ```
 
 The running state is available as `state`. To start a new, unrelated stream, call `reset` with a new initial state (or none for the neutral pose); this also deactivates the smoothness priors for the next frame, since there is no previous frame to be smooth with. Independent streams (e.g., one per tracked subject) should each get their own `SequentialSolver`.
@@ -131,7 +131,7 @@ The example below solves a long recording on all cores, with 10 warm-up frames p
 === "C++"
 
     ```cpp
-    auto results = quickik::unwrap(solver->solve_parallel(*sequence, -1, 10, false, false));
+    auto results = flexik::unwrap(solver->solve_parallel(*sequence, -1, 10, false, false));
     ```
 
 Independent sequences (e.g., one per subject or one per camera) don't need this machinery. Just solve each with its own `SequentialSolver` and parallelize however you like (a thread pool, Rust's [Rayon](https://docs.rs/rayon/latest/rayon/), Python's [multiprocessing](https://docs.python.org/3/library/multiprocessing.html) or [Joblib](https://joblib.readthedocs.io/), etc.).
@@ -143,7 +143,7 @@ Some workloads solve many *independent* frames rather than a continuous stream, 
 === "Rust"
 
     ```rust
-    use quickik::batched_solver::BatchedSolver;
+    use flexik::batched_solver::BatchedSolver;
 
     let batched_solver = BatchedSolver::new(&tree, &config, -1)?;  // n_workers = -1: all cores
     let result = batched_solver.solve(&batch, true, false)?;  // with_grad = true
@@ -152,14 +152,14 @@ Some workloads solve many *independent* frames rather than a continuous stream, 
 === "Python"
 
     ```python
-    batched_solver = quickik.BatchedSolver(tree, config)  # n_workers=-1: all cores
+    batched_solver = flexik.BatchedSolver(tree, config)  # n_workers=-1: all cores
 
     # positions: (batch_size, n_joints, 3); weights: (batch_size, n_joints)
-    batch = quickik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
+    batch = flexik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
     result = batched_solver.solve(batch, with_grad=True)
     print(result.dof_values.shape)  # (batch_size, n_dofs)
     ```
 
-    `quickik.torch.SolveIK` (or its `nn.Module` wrapper, `QuickIKSolve`) wraps this in a differentiable PyTorch function: it uses the Jacobian and Cholesky factor returned with `with_grad=True` to differentiate the solved pose with respect to the observed positions (via implicit differentiation).
+    `flexik.torch.SolveIK` (or its `nn.Module` wrapper, `FlexIKSolve`) wraps this in a differentiable PyTorch function: it uses the Jacobian and Cholesky factor returned with `with_grad=True` to differentiate the solved pose with respect to the observed positions (via implicit differentiation).
 
 Unlike the other solvers, `BatchedSolver.solve` returns a single `BatchedSolverResult` with per-item arrays stacked together (`dof_values`, `root_pos`, `root_quat`, etc.). See the [API references](../api/python.md) for details.

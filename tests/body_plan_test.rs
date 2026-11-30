@@ -1,7 +1,7 @@
 mod common;
 
+use flexik::body_plan::KinematicTree;
 use nalgebra::Vector3;
-use quickik::body_plan::KinematicTree;
 
 use common::{body_plan_path, hinge, joint};
 

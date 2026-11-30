@@ -1,6 +1,6 @@
 // Helpers shared by the C++ examples: loading the recorded trajectory, a few
 // vector operations, and summarizing and saving results in the format
-// examples/plot_results.py reads. Nothing here is specific to QuickIK beyond
+// examples/plot_results.py reads. Nothing here is specific to FlexIK beyond
 // reading its results.
 
 #pragma once
@@ -16,32 +16,32 @@
 #include <string>
 #include <vector>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 // =============================================================================
 //  Vector operations
 // =============================================================================
 
-inline quickik::Vec3 operator+(quickik::Vec3 a, quickik::Vec3 b) {
+inline flexik::Vec3 operator+(flexik::Vec3 a, flexik::Vec3 b) {
   return {a.x + b.x, a.y + b.y, a.z + b.z};
 }
-inline quickik::Vec3 operator-(quickik::Vec3 a, quickik::Vec3 b) {
+inline flexik::Vec3 operator-(flexik::Vec3 a, flexik::Vec3 b) {
   return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
-inline quickik::Vec3 operator-(quickik::Vec3 a) { return {-a.x, -a.y, -a.z}; }
-inline quickik::Vec3 operator*(float s, quickik::Vec3 a) {
+inline flexik::Vec3 operator-(flexik::Vec3 a) { return {-a.x, -a.y, -a.z}; }
+inline flexik::Vec3 operator*(float s, flexik::Vec3 a) {
   return {s * a.x, s * a.y, s * a.z};
 }
-inline float dot(quickik::Vec3 a, quickik::Vec3 b) {
+inline float dot(flexik::Vec3 a, flexik::Vec3 b) {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
-inline float norm(quickik::Vec3 a) { return std::sqrt(dot(a, a)); }
-inline quickik::Vec3 normalize(quickik::Vec3 a) { return (1 / norm(a)) * a; }
-inline quickik::Vec3 cross(quickik::Vec3 a, quickik::Vec3 b) {
+inline float norm(flexik::Vec3 a) { return std::sqrt(dot(a, a)); }
+inline flexik::Vec3 normalize(flexik::Vec3 a) { return (1 / norm(a)) * a; }
+inline flexik::Vec3 cross(flexik::Vec3 a, flexik::Vec3 b) {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
-inline quickik::Vec3 operator*(const quickik::Mat3& m, quickik::Vec3 v) {
+inline flexik::Vec3 operator*(const flexik::Mat3& m, flexik::Vec3 v) {
   return {dot(m.row0, v), dot(m.row1, v), dot(m.row2, v)};
 }
 
@@ -65,7 +65,7 @@ struct Trajectory {
   std::vector<std::string> joint_names;
   // `positions[t][i]` is the position of keypoint `joint_names[i]` in frame
   // `t`.
-  std::vector<std::vector<quickik::Vec3>> positions;
+  std::vector<std::vector<flexik::Vec3>> positions;
 
   static Trajectory load(const std::filesystem::path& path) {
     nlohmann::json data = nlohmann::json::parse(std::ifstream(path));
@@ -78,7 +78,7 @@ struct Trajectory {
   }
 
   // The body plan's joint index for each recorded keypoint.
-  std::vector<size_t> joint_indices(const quickik::KinematicTree& tree) const {
+  std::vector<size_t> joint_indices(const flexik::KinematicTree& tree) const {
     std::vector<size_t> indices;
     for (const auto& name : joint_names)
       indices.push_back(tree.joint_index(name).value());
@@ -86,8 +86,8 @@ struct Trajectory {
   }
 
   // Mean of all recorded positions.
-  quickik::Vec3 mean_position() const {
-    quickik::Vec3 sum{0, 0, 0};
+  flexik::Vec3 mean_position() const {
+    flexik::Vec3 sum{0, 0, 0};
     size_t n = 0;
     for (const auto& frame : positions) {
       for (const auto& p : frame) sum = sum + p;
@@ -101,33 +101,33 @@ struct Trajectory {
 struct CameraView {
   std::string name;
   std::array<float, 2> image_size;
-  std::unique_ptr<quickik::Projection> projection;
+  std::unique_ptr<flexik::Projection> projection;
   // `observed[t][i]` is the observed pixel position of the trajectory's i-th
   // keypoint in frame `t`.
-  std::vector<std::vector<quickik::Vec2>> observed;
+  std::vector<std::vector<flexik::Vec2>> observed;
 };
 
 // Everything an example's IK run produces, for reporting and saving.
 struct IkOutput {
-  std::unique_ptr<quickik::KinematicTree> tree;
+  std::unique_ptr<flexik::KinematicTree> tree;
   Trajectory trajectory;
   // The body plan's joint index for each recorded keypoint.
   std::vector<size_t> joint_indices;
   // One result per frame.
-  std::unique_ptr<quickik::SolverResultList> results;
+  std::unique_ptr<flexik::SolverResultList> results;
   // Time spent in the solver, in seconds.
   double solve_time;
   // The cameras the observations came from (empty for 3D observations).
   std::vector<CameraView> views;
 
   // Fitted minus recorded position of every recorded keypoint in every frame.
-  std::vector<quickik::Vec3> errors() const {
-    std::vector<quickik::Vec3> errors;
+  std::vector<flexik::Vec3> errors() const {
+    std::vector<flexik::Vec3> errors;
     for (size_t t = 0; t < results->len(); t++) {
       auto fitted = (*results)[t]->keypoint_pos().value();
       for (size_t i = 0; i < joint_indices.size(); i++) {
         const float* p = &fitted[3 * joint_indices[i]];
-        errors.push_back(quickik::Vec3{p[0], p[1], p[2]} -
+        errors.push_back(flexik::Vec3{p[0], p[1], p[2]} -
                          trajectory.positions[t][i]);
       }
     }
@@ -153,8 +153,8 @@ inline void round_numbers(nlohmann::json& value) {
 }
 
 inline nlohmann::json view_json(const CameraView& view) {
-  auto vec2 = [](quickik::Vec2 v) { return nlohmann::json{v.x, v.y}; };
-  auto vec3 = [](quickik::Vec3 v) { return nlohmann::json{v.x, v.y, v.z}; };
+  auto vec2 = [](flexik::Vec2 v) { return nlohmann::json{v.x, v.y}; };
+  auto vec3 = [](flexik::Vec3 v) { return nlohmann::json{v.x, v.y, v.z}; };
   nlohmann::json projection;
   if (auto camera = view.projection->as_pinhole_camera()) {
     const auto& rot = camera->world2cam_rot_mat;
@@ -188,7 +188,7 @@ inline nlohmann::json view_json(const CameraView& view) {
 // with every number rounded to 3 decimal places.
 inline void save_output(const std::string& example, const std::string& body,
                         const IkOutput& output) {
-  // Joint names and parent indices, from the body plan file (QuickIK's C++
+  // Joint names and parent indices, from the body plan file (FlexIK's C++
   // bindings don't expose them).
   auto body_plan_path = kExamplesDir / "assets" / body / "body_plan.json";
   nlohmann::json body_plan =

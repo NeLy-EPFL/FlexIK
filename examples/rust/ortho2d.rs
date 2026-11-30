@@ -10,7 +10,7 @@
 //!   (only XY positions used)
 //!
 //! To run this example (from anywhere in the repository):
-//!   cargo run --release -p quickik --example ortho2d -- <body>
+//!   cargo run --release -p flexik --example ortho2d -- <body>
 //! where <body> is one of "neuromechfly" or "g1". Results will be saved to
 //! examples/rust/output/ortho2d_<body>.json
 //!
@@ -23,15 +23,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use nalgebra::{Vector2, Vector3};
-use quickik::body_plan::KinematicTree;
-use quickik::forward::{ForwardKinematicsWorkspace, forward_kinematics};
-use quickik::observation::{
+use flexik::body_plan::KinematicTree;
+use flexik::forward::{ForwardKinematicsWorkspace, forward_kinematics};
+use flexik::observation::{
     KeypointObservation, ObservationSequence, OrthographicViewXY, Projection,
 };
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SolverConfig;
-use quickik::state::State;
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SolverConfig;
+use flexik::state::State;
+use nalgebra::{Vector2, Vector3};
 
 // Data utilities for the specific demos
 mod util;
@@ -45,7 +45,7 @@ fn run_ik_from_ortho2d_obs(
     scale: f32,
     prior_weight: f32,
     on_ground: bool,
-) -> quickik::Result<IkOutput> {
+) -> flexik::Result<IkOutput> {
     // ===== Step 1: Load the body plan ========================================
     let tree = Arc::new(KinematicTree::from_json_file(body_plan_path)?);
 
@@ -106,7 +106,7 @@ fn run_ik_from_ortho2d_obs(
     })
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 /// Emulates a camera below the body with its image axes along world X and Y, at `scale` pixels
 /// per unit length (`uv = scale * (x, y) + offset`), centered on the trajectory's mean position.
@@ -129,7 +129,7 @@ fn emulate_xy_view(trajectory: &Trajectory, scale: f32) -> CameraView {
 }
 
 /// The neutral pose, lifted so that its lowest keypoint is on the ground (z = 0).
-fn neutral_pose_on_ground(tree: &Arc<KinematicTree>) -> quickik::Result<State> {
+fn neutral_pose_on_ground(tree: &Arc<KinematicTree>) -> flexik::Result<State> {
     let mut state = State::neutral_pose(Arc::clone(tree));
     let mut workspace = ForwardKinematicsWorkspace::new(tree);
     forward_kinematics(&mut workspace, &state)?;
@@ -138,7 +138,7 @@ fn neutral_pose_on_ground(tree: &Arc<KinematicTree>) -> quickik::Result<State> {
     Ok(state)
 }
 
-fn main() -> quickik::Result<()> {
+fn main() -> flexik::Result<()> {
     let body = std::env::args()
         .nth(1)
         .expect("usage: ortho2d <neuromechfly|g1>");

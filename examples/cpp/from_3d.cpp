@@ -24,7 +24,7 @@
 #include <filesystem>
 #include <string>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 // Data utilities for the specific demos
 #include "util.hpp"
@@ -33,9 +33,9 @@ IkOutput run_ik_from_3d_obs(const std::filesystem::path& body_plan_path,
                             const std::filesystem::path& trajectory_path,
                             float prior_weight) {
   // ===== Step 1: Load the body plan ========================================
-  // Fallible calls return a result; quickik::unwrap gets its value or throws.
-  auto tree = quickik::unwrap(
-      quickik::KinematicTree::from_json_file(body_plan_path.string()));
+  // Fallible calls return a result; flexik::unwrap gets its value or throws.
+  auto tree = flexik::unwrap(
+      flexik::KinematicTree::from_json_file(body_plan_path.string()));
 
   // ===== Step 2: Load the motion trajectory ================================
   // This is the part that you would replace with your own data. For these
@@ -46,7 +46,7 @@ IkOutput run_ik_from_3d_obs(const std::filesystem::path& body_plan_path,
   // Make one list of KeypointObservations for all frames, and record how many
   // of them belong to each frame. Keypoint positions are given in 3D, so we use
   // add_position_3d.
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (const auto& positions : trajectory.positions) {
     for (size_t i = 0; i < joint_indices.size(); i++) {
@@ -56,22 +56,22 @@ IkOutput run_ik_from_3d_obs(const std::filesystem::path& body_plan_path,
   }
 
   // ===== Step 3: Configure the solver ======================================
-  auto config = quickik::SolverConfig::create();
+  auto config = flexik::SolverConfig::create();
   // favor natural poses
-  quickik::unwrap(config->add_dof_neutral_prior(prior_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(prior_weight));
   // favor smooth motion
-  quickik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
 
   // ===== Step 4: Solve =====================================================
-  auto solver = quickik::unwrap(
-      quickik::SequentialSolver::create(*tree, *config, nullptr));
-  auto sequence = quickik::unwrap(
-      quickik::ObservationSequence::from_flat(*observations, frame_lengths));
+  auto solver = flexik::unwrap(
+      flexik::SequentialSolver::create(*tree, *config, nullptr));
+  auto sequence = flexik::unwrap(
+      flexik::ObservationSequence::from_flat(*observations, frame_lengths));
   auto start = std::chrono::steady_clock::now();
   // Set with_grad to false to skip gradient tracking
   // Set with_fk to true to have forward kinematics (fitted keypoint positions)
   // in the results
-  auto results = quickik::unwrap(solver->solve(*sequence, false, true));
+  auto results = flexik::unwrap(solver->solve(*sequence, false, true));
   double solve_time = seconds_since(start);
 
   return {std::move(tree),
@@ -82,7 +82,7 @@ IkOutput run_ik_from_3d_obs(const std::filesystem::path& body_plan_path,
           {}};
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 int main(int argc, char** argv) {
   if (argc != 2) {

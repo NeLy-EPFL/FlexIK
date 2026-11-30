@@ -9,7 +9,7 @@
 //!   Trajectories: examples/assets/{g1,neuromechfly}/example_trajectory.json
 //!
 //! To run this example (from anywhere in the repository):
-//!   cargo run --release -p quickik --example from_3d -- <body>
+//!   cargo run --release -p flexik --example from_3d -- <body>
 //! where <body> is one of "neuromechfly" or "g1". Results will be saved to
 //! examples/rust/output/from_3d_<body>.json
 //!
@@ -21,10 +21,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use quickik::body_plan::KinematicTree;
-use quickik::observation::{KeypointObservation, ObservationSequence};
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SolverConfig;
+use flexik::body_plan::KinematicTree;
+use flexik::observation::{KeypointObservation, ObservationSequence};
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SolverConfig;
 
 // Data utilities for the specific demos
 mod util;
@@ -34,7 +34,7 @@ fn run_ik_from_3d_obs(
     body_plan_path: &Path,
     trajectory_path: &Path,
     prior_weight: f32,
-) -> quickik::Result<IkOutput> {
+) -> flexik::Result<IkOutput> {
     // ===== Step 1: Load the body plan ========================================
     let tree = Arc::new(KinematicTree::from_json_file(body_plan_path)?);
 
@@ -79,9 +79,9 @@ fn run_ik_from_3d_obs(
     })
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
-fn main() -> quickik::Result<()> {
+fn main() -> flexik::Result<()> {
     let body = std::env::args()
         .nth(1)
         .expect("usage: from_3d <neuromechfly|g1>");

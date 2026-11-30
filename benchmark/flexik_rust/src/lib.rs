@@ -1,5 +1,5 @@
 //! Helpers shared by the Rust benchmark binary (`src/main.rs`) and
-//! `../quickik_scaling` (which reuses `perf`'s tiling and multi-thread
+//! `../flexik_scaling` (which reuses `perf`'s tiling and multi-thread
 //! throughput helpers for its weak-scaling sweep).
 
 pub mod correctness;
@@ -10,7 +10,7 @@ pub mod perf;
 
 use std::path::PathBuf;
 
-use quickik::solver::SolverConfig;
+use flexik::solver::SolverConfig;
 
 /// Weight of the DOF neutral prior, matching the Python and C++ benchmarks.
 pub const NEUTRAL_WEIGHT: f32 = 1e-3;

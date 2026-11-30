@@ -2,11 +2,11 @@ mod common;
 
 use std::sync::Arc;
 
+use flexik::body_plan::KinematicTree;
+use flexik::observation::{KeypointObservation, PinholeCamera, Projection};
+use flexik::solver::{SingleFrameSolver, SolverConfig};
+use flexik::state::State;
 use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector2, Vector3};
-use quickik::body_plan::KinematicTree;
-use quickik::observation::{KeypointObservation, PinholeCamera, Projection};
-use quickik::solver::{SingleFrameSolver, SolverConfig};
-use quickik::state::State;
 
 use common::{branching_tree, keypoint_positions, max_abs_diff, observations_3d, some_pose};
 

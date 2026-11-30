@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 // Data utilities for the specific demos
 #include "util.hpp"
@@ -47,9 +47,9 @@ IkOutput run_ik_from_camera_obs(const std::filesystem::path& body_plan_path,
                                 std::array<float, 2> image_size,
                                 float prior_weight) {
   // ===== Step 1: Load the body plan ========================================
-  // Fallible calls return a result; quickik::unwrap gets its value or throws.
-  auto tree = quickik::unwrap(
-      quickik::KinematicTree::from_json_file(body_plan_path.string()));
+  // Fallible calls return a result; flexik::unwrap gets its value or throws.
+  auto tree = flexik::unwrap(
+      flexik::KinematicTree::from_json_file(body_plan_path.string()));
 
   // ===== Step 2: Load the motion trajectory ================================
   // This is the part that you would replace with your own data. For these
@@ -67,7 +67,7 @@ IkOutput run_ik_from_camera_obs(const std::filesystem::path& body_plan_path,
   // errors are about focal_length / distance times larger than position errors,
   // so the weight is scaled down to match from_3d.
   float weight = std::pow(distance / focal_length, 2.0f);
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (size_t t = 0; t < trajectory.positions.size(); t++) {
     for (const auto& view : views) {
@@ -80,22 +80,22 @@ IkOutput run_ik_from_camera_obs(const std::filesystem::path& body_plan_path,
   }
 
   // ===== Step 3: Configure the solver ======================================
-  auto config = quickik::SolverConfig::create();
+  auto config = flexik::SolverConfig::create();
   // favor natural poses
-  quickik::unwrap(config->add_dof_neutral_prior(prior_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(prior_weight));
   // favor smooth motion
-  quickik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
 
   // ===== Step 4: Solve =====================================================
-  auto solver = quickik::unwrap(
-      quickik::SequentialSolver::create(*tree, *config, nullptr));
-  auto sequence = quickik::unwrap(
-      quickik::ObservationSequence::from_flat(*observations, frame_lengths));
+  auto solver = flexik::unwrap(
+      flexik::SequentialSolver::create(*tree, *config, nullptr));
+  auto sequence = flexik::unwrap(
+      flexik::ObservationSequence::from_flat(*observations, frame_lengths));
   auto start = std::chrono::steady_clock::now();
   // Set with_grad to false to skip gradient tracking
   // Set with_fk to true to have forward kinematics (fitted keypoint positions)
   // in the results
-  auto results = quickik::unwrap(solver->solve(*sequence, false, true));
+  auto results = flexik::unwrap(solver->solve(*sequence, false, true));
   double solve_time = seconds_since(start);
 
   return {std::move(tree),
@@ -106,16 +106,16 @@ IkOutput run_ik_from_camera_obs(const std::filesystem::path& body_plan_path,
           std::move(views)};
 }
 
-// ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+// ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 // A pinhole camera `distance` away from `target` at the same height, at the
 // given azimuth (counterclockwise from +x, seen from above), facing `target`
 // with it at the image center.
-std::unique_ptr<quickik::Projection> make_pinhole_camera(
-    quickik::Vec3 target, float distance, float azimuth_deg, float focal_length,
+std::unique_ptr<flexik::Projection> make_pinhole_camera(
+    flexik::Vec3 target, float distance, float azimuth_deg, float focal_length,
     std::array<float, 2> image_size) {
   float azimuth = azimuth_deg * std::numbers::pi_v<float> / 180.0f;
-  quickik::Vec3 direction{std::cos(azimuth), std::sin(azimuth), 0};
+  flexik::Vec3 direction{std::cos(azimuth), std::sin(azimuth), 0};
   auto position = target + distance * direction;
 
   // Camera axes in world coordinates: z forward (toward the target), x to the
@@ -123,11 +123,11 @@ std::unique_ptr<quickik::Projection> make_pinhole_camera(
   auto z = -direction;
   auto x = normalize(cross(z, {0, 0, 1}));
   auto y = cross(z, x);
-  quickik::Mat3 world2cam_rot_mat{x, y, z};
+  flexik::Mat3 world2cam_rot_mat{x, y, z};
   auto world2cam_pos = -(world2cam_rot_mat * position);
   auto [width, height] = image_size;
   float cx = width / 2, cy = height / 2;
-  return quickik::Projection::from_pinhole_camera(
+  return flexik::Projection::from_pinhole_camera(
       {focal_length, focal_length, cx, cy, world2cam_pos, world2cam_rot_mat});
 }
 
@@ -143,7 +143,7 @@ std::vector<CameraView> emulate_two_camera_views(
        {std::pair{"left camera", 45.0f}, std::pair{"right camera", -45.0f}}) {
     auto camera = make_pinhole_camera(target, distance, azimuth_deg,
                                       focal_length, image_size);
-    std::vector<std::vector<quickik::Vec2>> observed;
+    std::vector<std::vector<flexik::Vec2>> observed;
     for (const auto& positions : trajectory.positions) {
       auto& uvs = observed.emplace_back();
       for (const auto& p : positions) uvs.push_back(camera->project(p));

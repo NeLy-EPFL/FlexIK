@@ -1,14 +1,14 @@
-PROJECT_NAME           = "QuickIK"
+PROJECT_NAME           = "FlexIK"
 PROJECT_BRIEF          = "C++ bindings"
 OUTPUT_DIRECTORY       = docs/api/cpp
 # Diplomat puts each type's declarations (with their docs) in <Type>.d.hpp; the
 # other generated headers only hold inline definitions and the C ABI.
-INPUT                  = docs/doxygen/mainpage.md cpp/include/quickik.hpp cpp/include/quickik
+INPUT                  = docs/doxygen/mainpage.md cpp/include/flexik.hpp cpp/include/flexik
 USE_MDFILE_AS_MAINPAGE = docs/doxygen/mainpage.md
 FILE_PATTERNS          = *.d.hpp
 RECURSIVE              = NO
 EXTRACT_ALL            = YES
-EXCLUDE_SYMBOLS        = quickik::capi quickik::diplomat AsFFI FromFFI "operator delete"
+EXCLUDE_SYMBOLS        = flexik::capi flexik::diplomat AsFFI FromFFI "operator delete"
 WARN_IF_UNDOCUMENTED   = NO
 GENERATE_LATEX         = NO
 GENERATE_TREEVIEW      = YES

@@ -1,10 +1,10 @@
-"""PyTorch integration for QuickIK.
+"""PyTorch integration for FlexIK.
 
 `SolveIK` is a `torch.autograd.Function` wrapping `BatchedSolver.solve`: it
 differentiates through the *converged* pose of the batched Gauss-Newton solve
 via implicit differentiation of the fixed point (adjoint solve against the
 solve's own Cholesky factor), rather than unrolling the solver's iterations.
-`QuickIKSolve` is a thin `nn.Module` wrapper around it.
+`FlexIKSolve` is a thin `nn.Module` wrapper around it.
 
 Observations are either 3D positions, or 2D positions in any number of views
 (e.g. calibrated cameras), laid out as in `ObservationSequence.from_arrays`.
@@ -27,13 +27,13 @@ try:
     import torch
 except ImportError as e:
     raise ImportError(
-        "quickik.torch requires PyTorch, which isn't installed in this environment. "
-        "Install it with `pip install quickik[torch]`, or install PyTorch yourself."
+        "flexik.torch requires PyTorch, which isn't installed in this environment. "
+        "Install it with `pip install flexik[torch]`, or install PyTorch yourself."
     ) from e
 
-import quickik
+import flexik
 
-__all__ = ["QuickIKSolve", "SolveIK"]
+__all__ = ["FlexIKSolve", "SolveIK"]
 
 
 class SolveIK(torch.autograd.Function):
@@ -49,7 +49,7 @@ class SolveIK(torch.autograd.Function):
     - 3D observations (`projections=None`): `positions` is
       `(batch_size, n_joints, 3)` and `weights` is `(batch_size, n_joints)`.
     - 2D observations: `projections` is a list of `n_views` projections (e.g.
-      `quickik.PinholeCamera`), `positions` is
+      `flexik.PinholeCamera`), `positions` is
       `(batch_size, n_views, n_joints, 2)` and `weights` is
       `(batch_size, n_views, n_joints)`.
 
@@ -69,11 +69,11 @@ class SolveIK(torch.autograd.Function):
         positions_np = positions.detach().cpu().numpy()
         weights_np = weights.detach().cpu().numpy()
         if projections is None:
-            batch = quickik.ObservationSequence.from_arrays(
+            batch = flexik.ObservationSequence.from_arrays(
                 pos_3d=positions_np, weights_3d=weights_np
             )
         else:
-            batch = quickik.ObservationSequence.from_arrays(
+            batch = flexik.ObservationSequence.from_arrays(
                 projections=projections, pos_2d=positions_np, weights_2d=weights_np
             )
         result = batched_solver.solve(batch, with_grad=True)
@@ -160,7 +160,7 @@ class SolveIK(torch.autograd.Function):
         return None, grad_positions.reshape(ctx.positions_shape), None, None
 
 
-class QuickIKSolve(torch.nn.Module):
+class FlexIKSolve(torch.nn.Module):
     """Thin `nn.Module` wrapper around `SolveIK`, for dropping into a model.
 
     Holds `batched_solver` and `projections` (fixed for this module's lifetime;

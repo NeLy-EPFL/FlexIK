@@ -1,11 +1,11 @@
-"""Tests for `quickik.torch` (the PyTorch `SolveIK` autograd.Function and its
-`QuickIKSolve` nn.Module wrapper). Uses the two-joint chain from
+"""Tests for `flexik.torch` (the PyTorch `SolveIK` autograd.Function and its
+`FlexIKSolve` nn.Module wrapper). Uses the two-joint chain from
 tests/test_bindings.py.
 
 Skips entirely if PyTorch isn't installed (it's an optional dependency; see
 pyproject.toml's `[torch]` extra).
 
-Run with QuickIK's Python extension built for this interpreter (see
+Run with FlexIK's Python extension built for this interpreter (see
 docs/getting-started/installation.md):
 
     cd python && maturin develop --release
@@ -16,12 +16,12 @@ import math
 import subprocess
 import sys
 
+import flexik
 import numpy as np
 import pytest
-import quickik
 
 torch = pytest.importorskip("torch")
-import quickik.torch as qtorch  # noqa: E402
+import flexik.torch as qtorch  # noqa: E402
 
 # gradcheck needs double precision to distinguish a real analytical-gradient
 # bug from finite-difference roundoff.
@@ -31,11 +31,11 @@ torch.set_default_dtype(torch.float64)
 def chain(joint_weight_multipliers=(1, 1, 1, 1)):
     """The two-joint chain from tests/test_bindings.py, with the given
     per-joint `weight_multiplier`s."""
-    hinge = quickik.Dof(axis=(0, 0, 1))
-    limited = quickik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
+    hinge = flexik.Dof(axis=(0, 0, 1))
+    limited = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
     names, dofs = ["root", "joint1", "joint2", "tip"], [[], [hinge], [limited], []]
     joints = [
-        quickik.Joint(
+        flexik.Joint(
             name,
             parent=None if i == 0 else i - 1,
             offset_pos=(0, 0, 0) if i == 0 else (1, 0, 0),
@@ -46,7 +46,7 @@ def chain(joint_weight_multipliers=(1, 1, 1, 1)):
             zip(names, dofs, joint_weight_multipliers, strict=True)
         )
     ]
-    return quickik.KinematicTree(joints)
+    return flexik.KinematicTree(joints)
 
 
 def batched_solver(tree, neutral_weight=0.0, **kwargs):
@@ -55,9 +55,9 @@ def batched_solver(tree, neutral_weight=0.0, **kwargs):
         "position_tolerance": 0,
         "angle_tolerance": 0,
     } | kwargs
-    config = quickik.SolverConfig(**kwargs)
+    config = flexik.SolverConfig(**kwargs)
     config.add_dof_neutral_prior(neutral_weight)
-    return quickik.BatchedSolver(tree, config)
+    return flexik.BatchedSolver(tree, config)
 
 
 def chain_positions(angles):
@@ -85,7 +85,7 @@ def cameras():
     x. A pinhole projection depends on depth, unlike an orthographic one."""
     rot = np.diag([1.0, -1.0, -1.0])
     return [
-        quickik.PinholeCamera(500, 500, 320, 240, (x, 0, 5), rot) for x in (-1.0, 1.0)
+        flexik.PinholeCamera(500, 500, 320, 240, (x, 0, 5), rot) for x in (-1.0, 1.0)
     ]
 
 
@@ -117,7 +117,7 @@ def gradcheck(solver, positions, weights, projections=None, eps=1e-3):
     def func(positions):
         return qtorch.SolveIK.apply(solver, positions, weights, projections)
 
-    # Looser than gradcheck's defaults: quickik computes in f32 regardless of
+    # Looser than gradcheck's defaults: flexik computes in f32 regardless of
     # these float64 tensors, so a much smaller eps would just measure
     # quantization noise.
     return torch.autograd.gradcheck(func, (positions,), eps=eps, atol=2e-2, rtol=2e-2)
@@ -176,12 +176,12 @@ def test_weights_requires_grad_raises():
         )
 
 
-def test_quickiksolve_module_matches_solveik():
+def test_flexiksolve_module_matches_solveik():
     solver, projections = batched_solver(chain()), cameras()
     positions = project(chain_positions([(0.4, 0.3)]), projections)
     weights = torch.ones(1, len(projections), 4)
 
-    from_module = qtorch.QuickIKSolve(solver, projections)(positions, weights)
+    from_module = qtorch.FlexIKSolve(solver, projections)(positions, weights)
     from_function = qtorch.SolveIK.apply(solver, positions, weights, projections)
 
     assert from_module[0][0].tolist() == pytest.approx([0.4, 0.3], abs=1e-3)
@@ -190,7 +190,7 @@ def test_quickiksolve_module_matches_solveik():
 
 
 def test_torch_py_raises_informative_error_without_pytorch():
-    """quickik.torch should fail with an actionable message if PyTorch isn't
+    """flexik.torch should fail with an actionable message if PyTorch isn't
     installed, not an opaque ModuleNotFoundError. Runs in a subprocess with
     `torch` hidden via sys.modules, so it doesn't disturb the real torch
     import every other test in this file relies on."""
@@ -198,7 +198,7 @@ def test_torch_py_raises_informative_error_without_pytorch():
         "import sys\n"
         "sys.modules['torch'] = None\n"
         "try:\n"
-        "    import quickik.torch\n"
+        "    import flexik.torch\n"
         "except ImportError as e:\n"
         "    assert 'torch' in str(e).lower()\n"
         "    assert 'install' in str(e).lower()\n"

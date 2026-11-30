@@ -2,20 +2,20 @@
 //! each worker gets one `SEGMENT_LEN`-frame chunk, so total work grows with
 //! the worker count and ideal scaling keeps the elapsed time constant. Sweeps
 //! 1/2/4/8/16 workers in one run and writes
-//! `../plot/results/quickik-scaling.json` for `../plot/plot_scaling.py`.
+//! `../plot/results/flexik-scaling.json` for `../plot/plot_scaling.py`.
 
 use std::sync::Arc;
 
-use quickik::body_plan::KinematicTree;
-use quickik_benchmark::observations::ObservationMode;
-use quickik_benchmark::perf::{
+use flexik::body_plan::KinematicTree;
+use flexik_benchmark::observations::ObservationMode;
+use flexik_benchmark::perf::{
     SEGMENT_LEN, bench_multithread_throughput, tiled_native_rate_sequence,
 };
-use quickik_benchmark::{assets_dir, fixtures, write_results_json};
+use flexik_benchmark::{assets_dir, fixtures, write_results_json};
 
 const N_WORKERS_SWEEP: [usize; 5] = [1, 2, 4, 8, 16];
 
-fn main() -> quickik::Result<()> {
+fn main() -> flexik::Result<()> {
     let body_plan = assets_dir().join("../../examples/assets/neuromechfly/body_plan.json");
     let tree = Arc::new(KinematicTree::from_json_file(body_plan)?);
     let fixtures = fixtures::load(assets_dir().join("fixtures.json"));
@@ -41,6 +41,6 @@ fn main() -> quickik::Result<()> {
             "throughput_fps": throughput_fps,
         }));
     }
-    write_results_json("quickik-scaling", &points.into());
+    write_results_json("flexik-scaling", &points.into());
     Ok(())
 }

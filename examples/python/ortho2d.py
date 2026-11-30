@@ -1,9 +1,9 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy", "quickik"]
+# dependencies = ["numpy", "flexik"]
 #
 # [tool.uv.sources]
-# quickik = { path = "../../python" }
+# flexik = { path = "../../python" }
 # ///
 """Example fitting DOF angles from observations in 2D orthographic view.
 
@@ -31,8 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+import flexik
 import numpy as np
-import quickik
 
 # Data utilities for the specific demos
 from util import CameraView, IkOutput, Trajectory, save_output
@@ -44,7 +44,7 @@ def run_ik_from_ortho2d_obs(
     body_plan_path, trajectory_path, scale, prior_weight, on_ground
 ):
     # ===== Step 1: Load the body plan ========================================
-    tree = quickik.KinematicTree.from_json_file(body_plan_path)
+    tree = flexik.KinematicTree.from_json_file(body_plan_path)
 
     # ===== Step 2: Load the motion trajectory ================================
     # This is the part that you would replace with your own data. For these
@@ -63,7 +63,7 @@ def run_ik_from_ortho2d_obs(
     camera = view.projection
     frames = [
         [
-            quickik.KeypointObservation.position_2d(joint, uv, camera, weight)
+            flexik.KeypointObservation.position_2d(joint, uv, camera, weight)
             for joint, uv in zip(joint_indices, uvs, strict=True)
         ]
         for uvs in view.observed
@@ -72,18 +72,18 @@ def run_ik_from_ortho2d_obs(
     # ===== Step 3: Configure the solver ======================================
     # With height unobserved, the neutral pose is the main thing keeping each
     # keypoint at a plausible height, so the neutral prior is stronger than in from_3d.
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(2 * prior_weight)  # favor natural poses
     config.add_dof_smoothness_prior(prior_weight)  # favor smooth motion
     # The body's absolute height can't be recovered, so it stays at the initial height
     if on_ground:
         initial_state = neutral_pose_on_ground(tree)
     else:
-        initial_state = quickik.State.neutral_pose(tree)
+        initial_state = flexik.State.neutral_pose(tree)
 
     # ===== Step 4: Solve =====================================================
-    solver = quickik.SequentialSolver(tree, config, initial_state)
-    sequence = quickik.ObservationSequence.from_lists(frames)
+    solver = flexik.SequentialSolver(tree, config, initial_state)
+    sequence = flexik.ObservationSequence.from_lists(frames)
     start = time.perf_counter()
     # Set with_grad to False to skip gradient tracking
     # Set with_fk to True to have forward kinematics (fitted keypoint positions) in
@@ -94,7 +94,7 @@ def run_ik_from_ortho2d_obs(
     return IkOutput(tree, trajectory, joint_indices, results, solve_time, [view])
 
 
-# ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+# ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 
 def emulate_xy_view(trajectory, scale):
@@ -103,7 +103,7 @@ def emulate_xy_view(trajectory, scale):
     the trajectory's mean position."""
     center = trajectory.positions.reshape(-1, 3).mean(axis=0)[:2]
     offset = np.array(IMAGE_SIZE) / 2 - scale * center
-    projection = quickik.OrthographicViewXY(scale, offset)
+    projection = flexik.OrthographicViewXY(scale, offset)
     observed = np.array(
         [[projection.project(p)[0] for p in frame] for frame in trajectory.positions]
     )
@@ -113,9 +113,9 @@ def emulate_xy_view(trajectory, scale):
 def neutral_pose_on_ground(tree):
     """The neutral pose, lifted so that its lowest keypoint is on the ground
     (z = 0)."""
-    state = quickik.State.neutral_pose(tree)
-    workspace = quickik.ForwardKinematicsWorkspace(tree)
-    quickik.forward_kinematics(workspace, state)
+    state = flexik.State.neutral_pose(tree)
+    workspace = flexik.ForwardKinematicsWorkspace(tree)
+    flexik.forward_kinematics(workspace, state)
     state.root_pos = (0, 0, -workspace.keypoint_positions[:, 2].min())
     return state
 

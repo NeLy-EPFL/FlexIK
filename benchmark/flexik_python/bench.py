@@ -1,18 +1,18 @@
-"""Correctness cross-check and latency/throughput benchmark for quickik's Python
-bindings, mirroring `../quickik_rust` and `../quickik_cpp/bench.cpp`.
+"""Correctness cross-check and latency/throughput benchmark for flexik's Python
+bindings, mirroring `../flexik_rust` and `../flexik_cpp/bench.cpp`.
 
-Needs quickik's Python extension (built in release mode), numpy, and scipy; e.g.
+Needs flexik's Python extension (built in release mode), numpy, and scipy; e.g.
 with `devtools-pyenv/`:
 
     cd devtools-pyenv && uv sync && source .venv/bin/activate
     cd ../python && maturin develop --release
-    python ../benchmark/quickik_python/bench.py
+    python ../benchmark/flexik_python/bench.py
 
-Writes `../plot/results/quickik-python-<body>.json` per body.
+Writes `../plot/results/flexik-python-<body>.json` per body.
 
 Unlike the Rust and C++ benchmarks, the correctness checks compute solved
 keypoint positions with an independent forward kinematics implementation, read
-straight from the JSON body plan, rather than with quickik's own.
+straight from the JSON body plan, rather than with flexik's own.
 """
 
 import json
@@ -20,8 +20,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import flexik
 import numpy as np
-import quickik
 from scipy.spatial.transform import Rotation as R
 
 BENCHMARK_DIR = Path(__file__).resolve().parents[1]
@@ -54,7 +54,7 @@ N_THROUGHPUT_RUNS = 5
 @dataclass
 class Body:
     name: str
-    tree: quickik.KinematicTree
+    tree: flexik.KinematicTree
     fixtures: dict
     # The body plan's joints, as parsed from JSON.
     joints: list
@@ -71,12 +71,12 @@ class Body:
         dof_offsets = {
             j["name"]: int(n) for j, n in zip(joints, n_dofs[:-1], strict=True)
         }
-        tree = quickik.KinematicTree.from_json_file(str(body_plan_path))
+        tree = flexik.KinematicTree.from_json_file(str(body_plan_path))
         return cls(name, tree, fixtures, joints, dof_offsets)
 
 
 def forward_kinematics(body, state):
-    """Keypoint positions of every joint but the root, independently of quickik."""
+    """Keypoint positions of every joint but the root, independently of flexik."""
     world_pos, world_rot = {}, {}
     for j in body.joints:
         name, parent = j["name"], j["parent"]
@@ -100,9 +100,9 @@ def solver_config(neutral_weight=NEUTRAL_WEIGHT, early_stop=True):
     `early_stop=False` sets both tolerances to 0, so every solve runs the full
     `n_iterations`."""
     if early_stop:
-        config = quickik.SolverConfig()
+        config = flexik.SolverConfig()
     else:
-        config = quickik.SolverConfig(position_tolerance=0.0, angle_tolerance=0.0)
+        config = flexik.SolverConfig(position_tolerance=0.0, angle_tolerance=0.0)
     config.add_dof_neutral_prior(neutral_weight)
     return config
 
@@ -111,7 +111,7 @@ def observations(target_ego):
     """One frame's observations, skipping the root (joint 0), which has no
     keypoint of its own."""
     return [
-        quickik.KeypointObservation.position_3d(i + 1, p)
+        flexik.KeypointObservation.position_3d(i + 1, p)
         for i, p in enumerate(target_ego)
     ]
 
@@ -127,7 +127,7 @@ def sequence(n_joints, frames, length=None):
     # The root has weight 0, i.e. it's missing.
     weights = np.zeros((length, n_joints), dtype=np.float32)
     weights[:, 1:] = 1.0
-    return quickik.ObservationSequence.from_arrays(positions, weights)
+    return flexik.ObservationSequence.from_arrays(positions, weights)
 
 
 def residual_stats(solved, target):
@@ -155,19 +155,19 @@ def run_synthetic_frames(body):
     print(
         " ".join(f"{h:>{w}}" for h, w in zip(header, [6, 16, 16, 18, 20], strict=True))
     )
-    default_solver = quickik.SingleFrameSolver(body.tree, solver_config())
-    zero_reg_solver = quickik.SingleFrameSolver(body.tree, solver_config(0.0))
+    default_solver = flexik.SingleFrameSolver(body.tree, solver_config())
+    zero_reg_solver = flexik.SingleFrameSolver(body.tree, solver_config(0.0))
     for i, frame in enumerate(body.fixtures["synthetic_frames"]):
         obs = observations(frame["target_ego"])
         ground_truth = np.concatenate(frame["ground_truth_dof_angles_per_leg"])
 
-        state = quickik.State.neutral_pose(body.tree)
+        state = flexik.State.neutral_pose(body.tree)
         result = default_solver.solve(state, obs)
         solved = forward_kinematics(body, result.state)
         rms, max_ = residual_stats(solved, frame["target_ego"])
         angle_err = angle_error_deg(result.state.dof_values, ground_truth)
 
-        state = quickik.State.neutral_pose(body.tree)
+        state = flexik.State.neutral_pose(body.tree)
         result = zero_reg_solver.solve(state, obs)
         angle_err0 = angle_error_deg(result.state.dof_values, ground_truth)
 
@@ -184,11 +184,11 @@ def run_synthetic_frames(body):
 
 def run_real_frames(body):
     """Real (noisy) mocap frames, warm-started frame to frame like real usage.
-    Reports quickik's fit residual and, where the fixtures carry flygym.ik's
+    Reports flexik's fit residual and, where the fixtures carry flygym.ik's
     reconstruction, the distance to it."""
     print("== Real mocap frames (cross-solver vs. flygym.ik), 3D ==")
     frames = body.fixtures["real_frames"]
-    solver = quickik.SequentialSolver(body.tree, solver_config())
+    solver = flexik.SequentialSolver(body.tree, solver_config())
     results = solver.solve(sequence(len(body.joints), frames))
 
     fit, cross = [], []
@@ -204,7 +204,7 @@ def run_real_frames(body):
         return f"rms={rms_of_rms:.5f}  mean={rms.mean():.5f}  max={max_.max():.5f}"
 
     print(f"over {len(frames)} frames:")
-    print(f"  quickik fit residual to target:        {summary(fit)}")
+    print(f"  flexik fit residual to target:        {summary(fit)}")
     if cross:
         print(f"  cross-solver agreement (vs flygym.ik): {summary(cross)}\n")
     else:
@@ -232,10 +232,10 @@ def summarize(label, samples_s):
 def bench_single_frame_latency(tree, obs, early_stop):
     """Single-frame latency: a fresh neutral pose solved against a fixed target
     every call (no warm start). Returns one sample per call, in seconds."""
-    solver = quickik.SingleFrameSolver(tree, solver_config(early_stop=early_stop))
+    solver = flexik.SingleFrameSolver(tree, solver_config(early_stop=early_stop))
     samples = []
     for i in range(N_WARMUP_CALLS + N_LATENCY_CALLS):
-        state = quickik.State.neutral_pose(tree)
+        state = flexik.State.neutral_pose(tree)
         start = time.perf_counter()
         solver.solve(state, obs)
         if i >= N_WARMUP_CALLS:
@@ -259,7 +259,7 @@ def bench_single_thread_throughput(tree, seq):
     """Single-thread throughput: one `SequentialSolver.solve` call, each frame
     warm-started from the previous one, starting from the neutral pose like a
     fresh recording. Returns the elapsed time in seconds."""
-    solver = quickik.SequentialSolver(tree, solver_config())
+    solver = flexik.SequentialSolver(tree, solver_config())
 
     def run():
         solver.reset()
@@ -272,12 +272,12 @@ def bench_multithread_throughput(tree, seq, n_workers):
     """Multi-thread throughput: `SequentialSolver.solve_parallel` with exactly
     `n_workers` workers and no overlap between chunks. Returns the elapsed time
     in seconds."""
-    solver = quickik.SequentialSolver(tree, solver_config())
+    solver = flexik.SequentialSolver(tree, solver_config())
     return median_elapsed(lambda: solver.solve_parallel(seq, n_workers))
 
 
 def run_performance(body):
-    """Runs every metric and writes `../plot/results/quickik-python-<body>.json`."""
+    """Runs every metric and writes `../plot/results/flexik-python-<body>.json`."""
     print("== Performance, 3D ==")
     tree, n_joints = body.tree, len(body.joints)
 
@@ -317,7 +317,7 @@ def run_performance(body):
     )
 
     results = {
-        "name": "quickik-python",
+        "name": "flexik-python",
         "body": body.name,
         "language": "python",
         "formulation": "whole-tree",
@@ -328,7 +328,7 @@ def run_performance(body):
         "multi_thread_n_threads": MULTITHREAD_N_THREADS,
         "notes": None,
     }
-    path = BENCHMARK_DIR / "plot" / "results" / f"quickik-python-{body.name}.json"
+    path = BENCHMARK_DIR / "plot" / "results" / f"flexik-python-{body.name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(results, indent=2) + "\n")
 

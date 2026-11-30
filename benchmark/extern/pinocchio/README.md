@@ -1,13 +1,13 @@
 # Pinocchio benchmark
 
-Benchmarks [Pinocchio](https://github.com/stack-of-tasks/pinocchio) against QuickIK, on both bodies (see `../../README.md`). Methodology mirrors `../../quickik_python/bench.py` and `../../quickik_rust/src/perf.rs` exactly (same fixtures, same metrics, same config values) so the numbers are directly comparable. See the [Benchmarks docs page](../../../docs/technical/benchmarks.md) for Pinocchio's modeling compromises and results.
+Benchmarks [Pinocchio](https://github.com/stack-of-tasks/pinocchio) against FlexIK, on both bodies (see `../../README.md`). Methodology mirrors `../../flexik_python/bench.py` and `../../flexik_rust/src/perf.rs` exactly (same fixtures, same metrics, same config values) so the numbers are directly comparable. See the [Benchmarks docs page](../../../docs/technical/benchmarks.md) for Pinocchio's modeling compromises and results.
 
 ## Running
 
 Pinocchio's pip wheels don't support Python 3.13+, so a dedicated 3.12 venv is used:
 
 ```
-cd /path/to/quickik/benchmark/extern/pinocchio
+cd /path/to/flexik/benchmark/extern/pinocchio
 .venv312/bin/python bench_pinocchio.py
 ```
 

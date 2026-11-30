@@ -1,14 +1,14 @@
-# QuickIK
+# FlexIK
 
-QuickIK is a fast inverse kinematics library written in Rust, with Python and C++ bindings.
+FlexIK is a fast inverse kinematics library written in Rust, with Python and C++ bindings.
 
-[**Documentation**](https://nely-epfl.github.io/quickik/)
+[**Documentation**](https://nely-epfl.github.io/flexik/)
 
 ## For developers
 
 ### Toolchain
 
-A series of Python tools are used for development (Python bindings build tools, linting, benchmark plotting, unit testing, etc.). These are provided in a uv-managed environment under [`devtools-pyenv/`](devtools-pyenv/). This environment is unrelated to the QuickIK Python bindings, which lives under [`python/`](python/). The rest of the section assumes you have activated this environment:
+A series of Python tools are used for development (Python bindings build tools, linting, benchmark plotting, unit testing, etc.). These are provided in a uv-managed environment under [`devtools-pyenv/`](devtools-pyenv/). This environment is unrelated to the FlexIK Python bindings, which lives under [`python/`](python/). The rest of the section assumes you have activated this environment:
 
 ```sh
 cd devtools-pyenv && uv sync && source .venv/bin/activate
@@ -28,14 +28,14 @@ cd devtools-pyenv && uv sync && source .venv/bin/activate
 ### Tests
 
 - **Rust**: `cargo test --workspace` (this also builds, but doesn't test, the `python`/`cpp` crates, since neither has its own `#[test]`s).
-- **C++**: `./cpp/build/quickik_cpp_tests`, built as part of the C++ bindings step above.
+- **C++**: `./cpp/build/flexik_cpp_tests`, built as part of the C++ bindings step above.
 - **Python**: with `devtools-pyenv` active and the bindings built (above), `pytest python/tests/`.
 
 See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the exact commands CI runs.
 
 ### Benchmarks
 
-See [`benchmark/README.md`](benchmark/README.md) for running QuickIK's own (Rust/Python/C++) and the external libraries' (KDL, Pinocchio, RBDL) benchmarks, and aggregating results into the comparison charts shown on the docs site.
+See [`benchmark/README.md`](benchmark/README.md) for running FlexIK's own (Rust/Python/C++) and the external libraries' (KDL, Pinocchio, RBDL) benchmarks, and aggregating results into the comparison charts shown on the docs site.
 
 ### Docs site
 

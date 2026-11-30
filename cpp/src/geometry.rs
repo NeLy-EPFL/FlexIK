@@ -1,5 +1,5 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     /// A 2D vector, e.g. a pixel position.
     #[derive(Clone, Copy)]

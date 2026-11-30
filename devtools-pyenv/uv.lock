@@ -118,7 +118,7 @@ dependencies = [
     { name = "mkdocstrings-python" },
     { name = "numpy" },
     { name = "pytest" },
-    { name = "quickik" },
+    { name = "flexik" },
     { name = "ruff" },
     { name = "scipy" },
     { name = "zensical" },
@@ -132,7 +132,7 @@ requires-dist = [
     { name = "mkdocstrings-python", specifier = ">=1.16" },
     { name = "numpy", specifier = ">=2.5.1" },
     { name = "pytest", specifier = ">=9.1.1" },
-    { name = "quickik", editable = "../python" },
+    { name = "flexik", editable = "../python" },
     { name = "ruff", specifier = ">=0.15.22" },
     { name = "scipy", specifier = ">=1.18.0" },
     { name = "zensical", specifier = ">=0.0.51" },
@@ -822,7 +822,7 @@ wheels = [
 ]
 
 [[package]]
-name = "quickik"
+name = "flexik"
 version = "0.1.0"
 source = { editable = "../python" }
 dependencies = [

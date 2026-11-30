@@ -7,9 +7,9 @@ use crate::{matrix_to_py, points_to_py, to_py_err};
 
 /// Buffers for `forward_kinematics`, allocated once per tree and reused across
 /// calls.
-#[pyclass(module = "quickik")]
+#[pyclass(module = "flexik")]
 pub(crate) struct ForwardKinematicsWorkspace {
-    inner: quickik_core::forward::ForwardKinematicsWorkspace,
+    inner: flexik_core::forward::ForwardKinematicsWorkspace,
 }
 
 #[pymethods]
@@ -17,7 +17,7 @@ impl ForwardKinematicsWorkspace {
     #[new]
     fn new(kinematic_tree: KinematicTree) -> Self {
         ForwardKinematicsWorkspace {
-            inner: quickik_core::forward::ForwardKinematicsWorkspace::new(&kinematic_tree.inner),
+            inner: flexik_core::forward::ForwardKinematicsWorkspace::new(&kinematic_tree.inner),
         }
     }
 
@@ -50,5 +50,5 @@ pub(crate) fn forward_kinematics(
     mut workspace: PyRefMut<'_, ForwardKinematicsWorkspace>,
     state: PyRef<'_, State>,
 ) -> PyResult<()> {
-    quickik_core::forward::forward_kinematics(&mut workspace.inner, &state.inner).map_err(to_py_err)
+    flexik_core::forward::forward_kinematics(&mut workspace.inner, &state.inner).map_err(to_py_err)
 }

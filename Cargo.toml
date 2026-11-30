@@ -1,5 +1,5 @@
 [package]
-name = "quickik"
+name = "flexik"
 description = "Fast inverse kinematics library"
 version = "0.1.0"
 edition = "2024"
@@ -8,8 +8,8 @@ edition = "2024"
 members = [
     "python",
     "cpp",
-    "benchmark/quickik_rust",
-    "benchmark/quickik_scaling",
+    "benchmark/flexik_rust",
+    "benchmark/flexik_scaling",
 ]
 
 [dependencies]
@@ -39,7 +39,7 @@ path = "examples/rust/from_cameras.rs"
 
 # Release builds trade compile time for run time without reservation. Both
 # settings exist to let the optimizer see across boundaries it otherwise can't:
-# `lto = "fat"` across crates (the bindings and benchmarks call into `quickik`
+# `lto = "fat"` across crates (the bindings and benchmarks call into `flexik`
 # as a separate crate), `codegen-units = 1` across compilation units within a
 # crate. Without them, a non-generic function like `Projection::project_to_2d`
 # can't be inlined into callers at all unless it's individually annotated.

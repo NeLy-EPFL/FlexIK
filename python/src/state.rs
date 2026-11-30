@@ -12,10 +12,10 @@ use crate::{to_vector, vector_to_py};
 /// The array properties return read-only copies, so modify a state by
 /// assigning a whole new value (e.g. `state.root_pos = (0, 0, 1)`), not in
 /// place.
-#[pyclass(module = "quickik", from_py_object)]
+#[pyclass(module = "flexik", from_py_object)]
 #[derive(Clone)]
 pub(crate) struct State {
-    pub(crate) inner: quickik_core::state::State,
+    pub(crate) inner: flexik_core::state::State,
 }
 
 #[pymethods]
@@ -25,7 +25,7 @@ impl State {
     #[staticmethod]
     fn neutral_pose(kinematic_tree: KinematicTree) -> Self {
         State {
-            inner: quickik_core::state::State::neutral_pose(kinematic_tree.inner),
+            inner: flexik_core::state::State::neutral_pose(kinematic_tree.inner),
         }
     }
 

@@ -1,24 +1,24 @@
 //! Latency and throughput: single-frame latency (with and without early
 //! stopping), single-thread sequence throughput, and multi-thread sequence
-//! throughput. The weak-scaling sweep lives in `../../quickik_scaling`, reusing
+//! throughput. The weak-scaling sweep lives in `../../flexik_scaling`, reusing
 //! this module's tiling and multi-thread throughput helpers.
 
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use quickik::body_plan::KinematicTree;
-use quickik::observation::{KeypointObservation, ObservationSequence};
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SingleFrameSolver;
-use quickik::state::State;
+use flexik::body_plan::KinematicTree;
+use flexik::observation::{KeypointObservation, ObservationSequence};
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SingleFrameSolver;
+use flexik::state::State;
 
 use crate::fixtures::{Fixtures, NativeRateFrame};
 use crate::observations::ObservationMode;
 use crate::{NEUTRAL_WEIGHT, solver_config, write_results_json};
 
 /// Frames per worker for the multi-thread throughput metric and
-/// `quickik_scaling`'s weak-scaling sweep.
+/// `flexik_scaling`'s weak-scaling sweep.
 pub const SEGMENT_LEN: usize = 200;
 /// Worker count for the multi-thread throughput metric: fixed rather than
 /// detected, so the number doesn't depend on the machine's core count.
@@ -68,7 +68,7 @@ fn bench_single_frame_latency(
     tree: &Arc<KinematicTree>,
     observations: &[KeypointObservation],
     early_stop: bool,
-) -> quickik::Result<Vec<Duration>> {
+) -> flexik::Result<Vec<Duration>> {
     let config = solver_config(NEUTRAL_WEIGHT, early_stop);
     let mut solver = SingleFrameSolver::new(tree, &config)?;
     let mut samples = Vec::with_capacity(N_LATENCY_CALLS);
@@ -85,7 +85,7 @@ fn bench_single_frame_latency(
 
 /// Median elapsed time of `N_THROUGHPUT_RUNS` calls of `run`, after one
 /// warm-up call.
-fn median_elapsed(mut run: impl FnMut() -> quickik::Result<()>) -> quickik::Result<Duration> {
+fn median_elapsed(mut run: impl FnMut() -> flexik::Result<()>) -> flexik::Result<Duration> {
     run()?;
     let mut times = Vec::with_capacity(N_THROUGHPUT_RUNS);
     for _ in 0..N_THROUGHPUT_RUNS {
@@ -103,7 +103,7 @@ fn median_elapsed(mut run: impl FnMut() -> quickik::Result<()>) -> quickik::Resu
 fn bench_single_thread_throughput(
     tree: &Arc<KinematicTree>,
     sequence: &ObservationSequence,
-) -> quickik::Result<Duration> {
+) -> flexik::Result<Duration> {
     let mut solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
     median_elapsed(|| {
         solver.reset(None)?;
@@ -118,7 +118,7 @@ pub fn bench_multithread_throughput(
     tree: &Arc<KinematicTree>,
     sequence: &ObservationSequence,
     n_workers: usize,
-) -> quickik::Result<Duration> {
+) -> flexik::Result<Duration> {
     let solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
     median_elapsed(|| {
         let results =
@@ -135,7 +135,7 @@ pub fn run(
     fixtures: &Fixtures,
     mode: &ObservationMode,
     body: &str,
-) -> quickik::Result<()> {
+) -> flexik::Result<()> {
     println!("== Performance, {} ==", mode.label());
 
     // The same target as the Python and C++ benchmarks.
@@ -173,7 +173,7 @@ pub fn run(
     );
 
     let mut results = serde_json::json!({
-        "name": "quickik-rust",
+        "name": "flexik-rust",
         "body": body,
         "language": "rust",
         "formulation": "whole-tree",

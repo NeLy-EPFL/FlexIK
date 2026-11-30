@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Vector2, Vector3};
-use quickik::observation::{
+use flexik::observation::{
     KeypointObservation, ObservationSequence, OrthographicViewXY, Projection,
 };
+use nalgebra::{Vector2, Vector3};
 
 /// How the solver observes each fixture target.
 #[derive(Clone)]
@@ -62,8 +62,8 @@ impl ObservationMode {
     /// Name of the results file `perf::run` writes for `body`.
     pub fn results_name(&self, body: &str) -> String {
         match self {
-            Self::Position3D => format!("quickik-rust-{body}"),
-            Self::OrthographicXY(_) => format!("quickik-rust-2d-xyview-{body}"),
+            Self::Position3D => format!("flexik-rust-{body}"),
+            Self::OrthographicXY(_) => format!("flexik-rust-2d-xyview-{body}"),
         }
     }
 }

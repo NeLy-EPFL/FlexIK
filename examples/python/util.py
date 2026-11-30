@@ -1,14 +1,14 @@
 """Helpers shared by the Python examples: loading the recorded trajectory, and
 summarizing and saving results in the format `examples/plot_results.py` reads.
-Nothing here is specific to QuickIK beyond reading its results.
+Nothing here is specific to FlexIK beyond reading its results.
 """
 
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import flexik
 import numpy as np
-import quickik
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 
@@ -41,7 +41,7 @@ class CameraView:
 
     name: str
     image_size: tuple[float, float]
-    projection: quickik.Projection
+    projection: flexik.Projection
     # `(n_frames, n_keypoints, 2)`: `observed[t, i]` is the observed pixel position
     # of the trajectory's i-th keypoint in frame `t`.
     observed: np.ndarray
@@ -51,12 +51,12 @@ class CameraView:
 class IkOutput:
     """Everything an example's IK run produces, for reporting and saving."""
 
-    tree: quickik.KinematicTree
+    tree: flexik.KinematicTree
     trajectory: Trajectory
     # The body plan's joint index for each recorded keypoint.
     joint_indices: list[int]
     # One result per frame.
-    results: list[quickik.SolverResult]
+    results: list[flexik.SolverResult]
     # Time spent in the solver, in seconds.
     solve_time: float
     # The cameras the observations came from (empty for 3D observations).
@@ -107,7 +107,7 @@ def save_output(example, body, output):
 
 def view_json(view):
     projection = view.projection
-    if isinstance(projection, quickik.PinholeCamera):
+    if isinstance(projection, flexik.PinholeCamera):
         projection_json = {
             "type": "pinhole_camera",
             "fx": projection.fx,

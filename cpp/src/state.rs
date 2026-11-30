@@ -1,5 +1,5 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     use std::sync::Arc;
 
@@ -13,13 +13,13 @@ pub mod ffi {
     /// The pose being solved for: root position and rotation, plus the value
     /// of every DOF.
     #[diplomat::opaque_mut]
-    pub struct State(pub(crate) quickik_core::state::State);
+    pub struct State(pub(crate) flexik_core::state::State);
 
     impl State {
         /// Every DOF at its neutral value, root at the origin with identity
         /// rotation.
         pub fn neutral_pose(tree: &KinematicTree) -> Box<State> {
-            Box::new(State(quickik_core::state::State::neutral_pose(Arc::clone(
+            Box::new(State(flexik_core::state::State::neutral_pose(Arc::clone(
                 &tree.0,
             ))))
         }

@@ -9,10 +9,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flexik::body_plan::{Dof, DofType, Joint, KinematicTree};
+use flexik::observation::KeypointObservation;
+use flexik::state::State;
 use nalgebra::{UnitQuaternion, Vector3};
-use quickik::body_plan::{Dof, DofType, Joint, KinematicTree};
-use quickik::observation::KeypointObservation;
-use quickik::state::State;
 
 pub fn joint(name: &str, parent: Option<usize>, offset: [f32; 3], dofs: Vec<Dof>) -> Joint {
     Joint {
@@ -92,8 +92,8 @@ pub fn observations_3d(state: &State) -> Vec<KeypointObservation> {
 }
 
 pub fn keypoint_positions(state: &State) -> Vec<Vector3<f32>> {
-    let mut workspace = quickik::forward::ForwardKinematicsWorkspace::new(&state.kinematic_tree);
-    quickik::forward::forward_kinematics(&mut workspace, state).unwrap();
+    let mut workspace = flexik::forward::ForwardKinematicsWorkspace::new(&state.kinematic_tree);
+    flexik::forward::forward_kinematics(&mut workspace, state).unwrap();
     workspace.keypoint_positions().to_vec()
 }
 

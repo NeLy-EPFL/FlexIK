@@ -1,5 +1,5 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     use crate::body_plan::ffi::KinematicTree;
     use crate::error::ffi::Error;
@@ -9,12 +9,12 @@ pub mod ffi {
     /// Buffers for `forward_kinematics`, which writes its results here.
     #[diplomat::opaque_mut]
     pub struct ForwardKinematicsWorkspace(
-        pub(crate) quickik_core::forward::ForwardKinematicsWorkspace,
+        pub(crate) flexik_core::forward::ForwardKinematicsWorkspace,
     );
 
     impl ForwardKinematicsWorkspace {
         pub fn create(tree: &KinematicTree) -> Box<ForwardKinematicsWorkspace> {
-            let workspace = quickik_core::forward::ForwardKinematicsWorkspace::new(&tree.0);
+            let workspace = flexik_core::forward::ForwardKinematicsWorkspace::new(&tree.0);
             Box::new(ForwardKinematicsWorkspace(workspace))
         }
 
@@ -31,7 +31,7 @@ pub mod ffi {
         workspace: &mut ForwardKinematicsWorkspace,
         state: &State,
     ) -> Result<(), Box<Error>> {
-        Ok(quickik_core::forward::forward_kinematics(
+        Ok(flexik_core::forward::forward_kinematics(
             &mut workspace.0,
             &state.0,
         )?)

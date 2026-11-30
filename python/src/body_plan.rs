@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use crate::{to_py_err, to_vector, vector_to_py};
 
 /// Whether a `Dof` is a hinge (rotational) or slide (translational) DOF.
-#[pyclass(module = "quickik", eq, eq_int, frozen, from_py_object)]
+#[pyclass(module = "flexik", eq, eq_int, frozen, from_py_object)]
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum DofType {
     #[pyo3(name = "HINGE")]
@@ -17,29 +17,29 @@ pub(crate) enum DofType {
     Slide,
 }
 
-impl From<quickik_core::body_plan::DofType> for DofType {
-    fn from(dof_type: quickik_core::body_plan::DofType) -> Self {
+impl From<flexik_core::body_plan::DofType> for DofType {
+    fn from(dof_type: flexik_core::body_plan::DofType) -> Self {
         match dof_type {
-            quickik_core::body_plan::DofType::Hinge => DofType::Hinge,
-            quickik_core::body_plan::DofType::Slide => DofType::Slide,
+            flexik_core::body_plan::DofType::Hinge => DofType::Hinge,
+            flexik_core::body_plan::DofType::Slide => DofType::Slide,
         }
     }
 }
 
-impl From<DofType> for quickik_core::body_plan::DofType {
+impl From<DofType> for flexik_core::body_plan::DofType {
     fn from(dof_type: DofType) -> Self {
         match dof_type {
-            DofType::Hinge => quickik_core::body_plan::DofType::Hinge,
-            DofType::Slide => quickik_core::body_plan::DofType::Slide,
+            DofType::Hinge => flexik_core::body_plan::DofType::Hinge,
+            DofType::Slide => flexik_core::body_plan::DofType::Slide,
         }
     }
 }
 
 /// A single degree of freedom (DOF) of a `Joint`. Immutable.
-#[pyclass(module = "quickik", frozen, from_py_object)]
+#[pyclass(module = "flexik", frozen, from_py_object)]
 #[derive(Clone)]
 pub(crate) struct Dof {
-    pub(crate) inner: quickik_core::body_plan::Dof,
+    pub(crate) inner: flexik_core::body_plan::Dof,
 }
 
 #[pymethods]
@@ -69,7 +69,7 @@ impl Dof {
             None => Vector3::z(),
         };
         Ok(Dof {
-            inner: quickik_core::body_plan::Dof::new(
+            inner: flexik_core::body_plan::Dof::new(
                 dof_type.into(),
                 axis,
                 neutral,
@@ -111,10 +111,10 @@ impl Dof {
 
 /// A joint with any number of DOFs. Also serves as a keypoint: its position is
 /// the joint's origin. Immutable.
-#[pyclass(module = "quickik", frozen, from_py_object)]
+#[pyclass(module = "flexik", frozen, from_py_object)]
 #[derive(Clone)]
 pub(crate) struct Joint {
-    pub(crate) inner: quickik_core::body_plan::Joint,
+    pub(crate) inner: flexik_core::body_plan::Joint,
 }
 
 #[pymethods]
@@ -152,7 +152,7 @@ impl Joint {
             None => UnitQuaternion::identity(),
         };
         Ok(Joint {
-            inner: quickik_core::body_plan::Joint {
+            inner: flexik_core::body_plan::Joint {
                 name,
                 parent,
                 offset_pos,
@@ -210,10 +210,10 @@ pub(crate) fn wxyz(quat: &UnitQuaternion<f32>) -> [f32; 4] {
 /// Joint order is exactly the order of the joints passed in (the JSON order).
 /// Observation joint indices, DOF order in `State.dof_values`, and Jacobian
 /// columns all follow it.
-#[pyclass(module = "quickik", frozen, from_py_object)]
+#[pyclass(module = "flexik", frozen, from_py_object)]
 #[derive(Clone)]
 pub(crate) struct KinematicTree {
-    pub(crate) inner: Arc<quickik_core::body_plan::KinematicTree>,
+    pub(crate) inner: Arc<flexik_core::body_plan::KinematicTree>,
 }
 
 #[pymethods]
@@ -227,7 +227,7 @@ impl KinematicTree {
     #[pyo3(signature = (joints, fixed_base=false))]
     fn new(joints: Vec<Joint>, fixed_base: bool) -> PyResult<Self> {
         let joints = joints.into_iter().map(|joint| joint.inner).collect();
-        let tree = quickik_core::body_plan::KinematicTree::new(joints, fixed_base);
+        let tree = flexik_core::body_plan::KinematicTree::new(joints, fixed_base);
         Ok(Self::from(tree.map_err(to_py_err)?))
     }
 
@@ -235,7 +235,7 @@ impl KinematicTree {
     /// is malformed or the tree is invalid.
     #[staticmethod]
     fn from_json_str(json_str: &str) -> PyResult<Self> {
-        let tree = quickik_core::body_plan::KinematicTree::from_json_str(json_str);
+        let tree = flexik_core::body_plan::KinematicTree::from_json_str(json_str);
         Ok(Self::from(tree.map_err(to_py_err)?))
     }
 
@@ -243,7 +243,7 @@ impl KinematicTree {
     /// Raises `OSError` if the file can't be read.
     #[staticmethod]
     fn from_json_file(path: std::path::PathBuf) -> PyResult<Self> {
-        let tree = quickik_core::body_plan::KinematicTree::from_json_file(path);
+        let tree = flexik_core::body_plan::KinematicTree::from_json_file(path);
         Ok(Self::from(tree.map_err(to_py_err)?))
     }
 
@@ -320,8 +320,8 @@ impl KinematicTree {
     }
 }
 
-impl From<quickik_core::body_plan::KinematicTree> for KinematicTree {
-    fn from(tree: quickik_core::body_plan::KinematicTree) -> Self {
+impl From<flexik_core::body_plan::KinematicTree> for KinematicTree {
+    fn from(tree: flexik_core::body_plan::KinematicTree) -> Self {
         KinematicTree {
             inner: Arc::new(tree),
         }

@@ -1,16 +1,16 @@
 //! Helpers shared by the Rust examples: loading the recorded trajectory, and
 //! summarizing and saving results in the format `examples/plot_results.py`
-//! reads. Nothing here is specific to QuickIK beyond reading its results.
+//! reads. Nothing here is specific to FlexIK beyond reading its results.
 
 #![allow(dead_code)] // not every example uses every helper
 
 use std::path::Path;
 use std::sync::Arc;
 
+use flexik::body_plan::KinematicTree;
+use flexik::observation::Projection;
+use flexik::solver::SolverResult;
 use nalgebra::{Vector2, Vector3};
-use quickik::body_plan::KinematicTree;
-use quickik::observation::Projection;
-use quickik::solver::SolverResult;
 use serde_json::json;
 
 /// A recorded keypoint trajectory, as stored in `example_trajectory.json`.
@@ -24,7 +24,7 @@ pub struct Trajectory {
 }
 
 impl Trajectory {
-    pub fn load(path: &Path) -> quickik::Result<Self> {
+    pub fn load(path: &Path) -> flexik::Result<Self> {
         Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
     }
 
@@ -80,7 +80,7 @@ impl IkOutput {
 /// Writes the inputs and results to `examples/rust/output/<example>_<body>.json`
 /// in the format `examples/plot_results.py` reads (shared by all languages),
 /// with every number rounded to 3 decimal places.
-pub fn save_output(example: &str, body: &str, output: &IkOutput) -> quickik::Result<()> {
+pub fn save_output(example: &str, body: &str, output: &IkOutput) -> flexik::Result<()> {
     let IkOutput {
         tree,
         trajectory,

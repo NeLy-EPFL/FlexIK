@@ -50,7 +50,7 @@ REF_COLOR = "green"
 
 def project(points, projection):
     """Projects `(..., 3)` world positions into a view, using the same formulas
-    as QuickIK's projections."""
+    as FlexIK's projections."""
     if projection["type"] == "orthographic_view_xy":
         return projection["scale"] * points[..., :2] + projection["offset"]
     rotation = np.array(projection["world2cam_rot_mat"])

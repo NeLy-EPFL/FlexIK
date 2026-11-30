@@ -1,5 +1,5 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     use std::sync::Arc;
 
@@ -12,14 +12,14 @@ pub mod ffi {
     /// from JSON (see `docs/getting-started/body-plan.md` for the format) and
     /// immutable afterwards. Solvers and states share it rather than copy it.
     #[diplomat::opaque]
-    pub struct KinematicTree(pub(crate) Arc<quickik_core::body_plan::KinematicTree>);
+    pub struct KinematicTree(pub(crate) Arc<flexik_core::body_plan::KinematicTree>);
 
     impl KinematicTree {
         /// Parses a body plan from a JSON string.
         pub fn from_json_str(json_str: &DiplomatStr) -> Result<Box<KinematicTree>, Box<Error>> {
             let json_str = std::str::from_utf8(json_str)
                 .map_err(|e| invalid_input(format!("body plan is not valid UTF-8: {e}")))?;
-            let tree = quickik_core::body_plan::KinematicTree::from_json_str(json_str)?;
+            let tree = flexik_core::body_plan::KinematicTree::from_json_str(json_str)?;
             Ok(Box::new(KinematicTree(Arc::new(tree))))
         }
 
@@ -27,7 +27,7 @@ pub mod ffi {
         pub fn from_json_file(path: &DiplomatStr) -> Result<Box<KinematicTree>, Box<Error>> {
             let path = std::str::from_utf8(path)
                 .map_err(|e| invalid_input(format!("path is not valid UTF-8: {e}")))?;
-            let tree = quickik_core::body_plan::KinematicTree::from_json_file(path)?;
+            let tree = flexik_core::body_plan::KinematicTree::from_json_file(path)?;
             Ok(Box::new(KinematicTree(Arc::new(tree))))
         }
 

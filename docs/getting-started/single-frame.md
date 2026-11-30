@@ -19,7 +19,7 @@ On top of the keypoint observations, the solver config can hold optional **prior
 - **`add_dof_smoothness_prior(weight)`/`add_root_smoothness_prior(position_weight, rotation_weight)`:** pull the DOFs/root pose toward the previous frame's. These only make sense for [sequences of frames](sequences.md), so a single-frame solver rejects them.
 
 !!! tip
-    The right prior weights depend on the units of the body plan (an error of 1 in meters is very different from 1 in millimeters). In the [examples](https://github.com/NeLy-EPFL/quickik/tree/main/examples), `1e-2` works well for a humanoid robot in meters and `1e-3` for a fly in millimeters.
+    The right prior weights depend on the units of the body plan (an error of 1 in meters is very different from 1 in millimeters). In the [examples](https://github.com/NeLy-EPFL/flexik/tree/main/examples), `1e-2` works well for a humanoid robot in meters and `1e-3` for a fly in millimeters.
 
 The example below loads a body plan, then creates a solver with the default iteration settings plus a neutral pose prior, and a state initialized to the neutral pose:
 
@@ -28,10 +28,10 @@ The example below loads a body plan, then creates a solver with the default iter
     ```rust
     use std::sync::Arc;
     use nalgebra::Vector3;
-    use quickik::body_plan::KinematicTree;
-    use quickik::observation::KeypointObservation;
-    use quickik::solver::{SingleFrameSolver, SolverConfig};
-    use quickik::state::State;
+    use flexik::body_plan::KinematicTree;
+    use flexik::observation::KeypointObservation;
+    use flexik::solver::{SingleFrameSolver, SolverConfig};
+    use flexik::state::State;
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();  // or SolverConfig::new(...)
@@ -45,30 +45,30 @@ The example below loads a body plan, then creates a solver with the default iter
 === "Python"
 
     ```python
-    import quickik
+    import flexik
 
-    tree = quickik.KinematicTree.from_json_file("body_plan.json")
-    config = quickik.SolverConfig()  # every iteration setting has a default
+    tree = flexik.KinematicTree.from_json_file("body_plan.json")
+    config = flexik.SolverConfig()  # every iteration setting has a default
     config.add_dof_neutral_prior(1e-3)
-    solver = quickik.SingleFrameSolver(tree, config)
+    solver = flexik.SingleFrameSolver(tree, config)
 
     # Initiate a state object once, reuse across many solves (to be used later)
-    state = quickik.State.neutral_pose(tree)
+    state = flexik.State.neutral_pose(tree)
     ```
 
 === "C++"
 
     ```cpp
-    #include "quickik.hpp"
+    #include "flexik.hpp"
 
-    // Fallible calls return a result; quickik::unwrap gets its value or throws
-    auto tree = quickik::unwrap(quickik::KinematicTree::from_json_file("body_plan.json"));
-    auto config = quickik::SolverConfig::create();  // every iteration setting has a default
-    quickik::unwrap(config->add_dof_neutral_prior(1e-3f));
-    auto solver = quickik::unwrap(quickik::SingleFrameSolver::create(*tree, *config));
+    // Fallible calls return a result; flexik::unwrap gets its value or throws
+    auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
+    auto config = flexik::SolverConfig::create();  // every iteration setting has a default
+    flexik::unwrap(config->add_dof_neutral_prior(1e-3f));
+    auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config));
 
     // Initiate a state object once, reuse across many solves (to be used later)
-    auto state = quickik::State::neutral_pose(*tree);
+    auto state = flexik::State::neutral_pose(*tree);
     ```
 
     !!! note "C++ conventions"
@@ -76,12 +76,12 @@ The example below loads a body plan, then creates a solver with the default iter
 
 ## Solving a frame
 
-To fit a pose, call the solver's `solve` method with the state to update and a list of keypoint observations. Each observation names the joint it observes (by its index in the body plan's joint order), its observed position, and a weight. The list can be in any order: keypoints that weren't observed (e.g., occluded) are simply left out, and a keypoint can also be observed more than once (e.g., by several cameras). QuickIK supports keypoint observations in both 3D and 2D (see ["From 2D keypoint positions"](2d-keypoints.md)). For now, we will use 3D keypoints.
+To fit a pose, call the solver's `solve` method with the state to update and a list of keypoint observations. Each observation names the joint it observes (by its index in the body plan's joint order), its observed position, and a weight. The list can be in any order: keypoints that weren't observed (e.g., occluded) are simply left out, and a keypoint can also be observed more than once (e.g., by several cameras). FlexIK supports keypoint observations in both 3D and 2D (see ["From 2D keypoint positions"](2d-keypoints.md)). For now, we will use 3D keypoints.
 
-The solve method jointly fits every joint angle, plus the root pose (unless the root is fixed in the body plan), against all of the observations at once. This is what differentiates QuickIK from inverse kinematics in its <abbr title="&quot;The inverse kinematics problem consists of the determination of the joint variables corresponding to a given end-effector position and orientation.&quot; Siciliano, Bruno, et al. Robotics: modelling, planning and control. Springer, 2009.">traditional definition</abbr>: instead of solving for only the end effector (e.g., hand or foot), and doing so independently for each kinematic chain (e.g., limb), we take all keypoints on the whole body into consideration in a single solve.[^1] This way, the keypoints help constrain one another and make QuickIK more robust to missing and 2D observations.
+The solve method jointly fits every joint angle, plus the root pose (unless the root is fixed in the body plan), against all of the observations at once. This is what differentiates FlexIK from inverse kinematics in its <abbr title="&quot;The inverse kinematics problem consists of the determination of the joint variables corresponding to a given end-effector position and orientation.&quot; Siciliano, Bruno, et al. Robotics: modelling, planning and control. Springer, 2009.">traditional definition</abbr>: instead of solving for only the end effector (e.g., hand or foot), and doing so independently for each kinematic chain (e.g., limb), we take all keypoints on the whole body into consideration in a single solve.[^1] This way, the keypoints help constrain one another and make FlexIK more robust to missing and 2D observations.
 
 [^1]:
-    Though QuickIK is not the only library that does this: for example, see [Pinocchio](https://stack-of-tasks.github.io/pinocchio/) and [RBDL](https://github.com/rbdl/rbdl) in our [benchmark tests](../technical/benchmarks.md).
+    Though FlexIK is not the only library that does this: for example, see [Pinocchio](https://stack-of-tasks.github.io/pinocchio/) and [RBDL](https://github.com/rbdl/rbdl) in our [benchmark tests](../technical/benchmarks.md).
 
 Continuing the example above with the three joints of the [example body plan](body-plan.md#json-body-plan-format) (`root`, `elbow`, `wrist`, in this order):
 
@@ -101,9 +101,9 @@ Continuing the example above with the three joints of the [example body plan](bo
 
     ```python
     observations = [
-        quickik.KeypointObservation.position_3d(0, (0.0, 0.0, 0.0), weight=1.0),
-        quickik.KeypointObservation.position_3d(1, (1.0, 0.0, 0.0), weight=1.0),
-        quickik.KeypointObservation.position_3d(2, (1.0, 1.0, 0.0), weight=1.0),
+        flexik.KeypointObservation.position_3d(0, (0.0, 0.0, 0.0), weight=1.0),
+        flexik.KeypointObservation.position_3d(1, (1.0, 0.0, 0.0), weight=1.0),
+        flexik.KeypointObservation.position_3d(2, (1.0, 1.0, 0.0), weight=1.0),
     ]
     result = solver.solve(state, observations)
     print(result.state.dof_values)
@@ -112,11 +112,11 @@ Continuing the example above with the three joints of the [example body plan](bo
 === "C++"
 
     ```cpp
-    auto observations = quickik::KeypointObservationList::create();
+    auto observations = flexik::KeypointObservationList::create();
     observations->add_position_3d(0, {0.0f, 0.0f, 0.0f}, 1.0f);
     observations->add_position_3d(1, {1.0f, 0.0f, 0.0f}, 1.0f);
     observations->add_position_3d(2, {1.0f, 1.0f, 0.0f}, 1.0f);
-    auto result = quickik::unwrap(solver->solve(*state, *observations, false, false));
+    auto result = flexik::unwrap(solver->solve(*state, *observations, false, false));
 
     for (float value : result->state().dof_values()) {
         std::cout << value << " ";
@@ -154,7 +154,7 @@ Pass `with_fk` to have `solve` return the world-space keypoint positions it conv
 === "C++"
 
     ```cpp
-    auto result = quickik::unwrap(solver->solve(*state, *observations, false, true));
+    auto result = flexik::unwrap(solver->solve(*state, *observations, false, true));
     auto positions = result->keypoint_pos().value();  // flat, n_joints * 3 long
     for (size_t k = 0; k < tree->n_joints(); k++) {
         std::cout << positions[k * 3] << " " << positions[k * 3 + 1] << " " << positions[k * 3 + 2] << std::endl;

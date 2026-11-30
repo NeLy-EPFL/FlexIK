@@ -1,12 +1,12 @@
 # Body plan
 
-A body plan describes the kinematic tree QuickIK solves against – a robot's joints, or an animal's skeleton.
+A body plan describes the kinematic tree FlexIK solves against – a robot's joints, or an animal's skeleton.
 
-In QuickIK, the kinematic tree is defined using **joints**. Each joint can contain multiple **degrees of freedom (DOFs)**. There are two types of DOFs: *hinges* that rotate, and *slides* that move translationally. For example, a 3-axis ball joint would have three hinge DOFs and no slide DOF.
+In FlexIK, the kinematic tree is defined using **joints**. Each joint can contain multiple **degrees of freedom (DOFs)**. There are two types of DOFs: *hinges* that rotate, and *slides* that move translationally. For example, a 3-axis ball joint would have three hinge DOFs and no slide DOF.
 
 All joints trace back to a single parent – the **root** of the kinematic tree. In principle, the definition of the root is arbitrary (you can say the whole human body stems from the left index fingertip if you wish), but practically it should be defined as a central body part like the pelvis or thorax. The root can be *freely floating* – useful when the body is a robot or an animal that can move around, or *fixed* – useful for fixed-base robotic arms.
 
-In QuickIK, joints double as **keypoints**[^1] – the points on the body whose positions are recorded and used to constrain the state. If you need a keypoint in the middle of a body segment, add a "pseudo joint" where the keypoint is supposed to be with no associated DOFs.
+In FlexIK, joints double as **keypoints**[^1] – the points on the body whose positions are recorded and used to constrain the state. If you need a keypoint in the middle of a body segment, add a "pseudo joint" where the keypoint is supposed to be with no associated DOFs.
 
 [^1]:
     This is merely a practical choice, as articulated joints are usually easier to track than arbitrary points on the body and indeed they are what's typically available in MoCap/pose estimation data.
@@ -36,7 +36,7 @@ In QuickIK, joints double as **keypoints**[^1] – the points on the body whose 
 
 ## JSON body plan format
 
-In QuickIK, the body plan is specified in JSON. An example JSON file is as follows.
+In FlexIK, the body plan is specified in JSON. An example JSON file is as follows.
 
 !!! info "JSON schema"
     A formal schema of the JSON format is [available here](https://datasets.epfl.ch/nely-public-share/quickik_assets/docs/bodyplan_20260923.schema.json). You can use it for formal [syntax check with your IDE](https://code.visualstudio.com/docs/languages/json).

@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use quickik::body_plan::KinematicTree;
-use quickik::sequential_solver::SequentialSolver;
+use flexik::body_plan::KinematicTree;
+use flexik::sequential_solver::SequentialSolver;
 
 use crate::correctness::residual_stats;
 use crate::fixtures::{Fixtures, RealFrame};
@@ -19,7 +19,7 @@ fn per_frame_rms(
     tree: &Arc<KinematicTree>,
     frames: &[RealFrame],
     mode: &ObservationMode,
-) -> quickik::Result<Vec<f32>> {
+) -> flexik::Result<Vec<f32>> {
     let sequence = mode.sequence(frames.iter().map(|f| f.target_ego.as_slice()));
     let mut solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
     let results = solver.solve(&sequence, false, true)?;
@@ -34,11 +34,11 @@ pub fn write_errors_json(
     tree: &Arc<KinematicTree>,
     fixtures: &Fixtures,
     body: &str,
-) -> quickik::Result<()> {
+) -> flexik::Result<()> {
     let frames = &fixtures.real_frames;
     let results = serde_json::json!({
         "body": body,
-        "source": "quickik-rust",
+        "source": "flexik-rust",
         "note": "Per-frame RMS 3D distance (model units) from the solved keypoints to \
                  the original 3D target, one value per real mocap frame (warm-started \
                  sequence, early stopping).",

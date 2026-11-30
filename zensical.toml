@@ -1,10 +1,10 @@
 [project]
-site_name = "QuickIK"
+site_name = "FlexIK"
 site_description = "Fast inverse kinematics library"
-site_url = "https://nely-epfl.github.io/quickik/"
+site_url = "https://nely-epfl.github.io/flexik/"
 
-repo_url = "https://github.com/NeLy-EPFL/quickik"
-repo_name = "NeLy-EPFL/quickik"
+repo_url = "https://github.com/NeLy-EPFL/flexik"
+repo_name = "NeLy-EPFL/flexik"
 edit_uri = "edit/main/docs/"
 
 nav = [
@@ -17,7 +17,7 @@ nav = [
       { "From 2D keypoint positions" = "getting-started/2d-keypoints.md" },
     ] },
   { "API references" = [
-      { "Rust (native)" = "api/rust/quickik/index.html" },
+      { "Rust (native)" = "api/rust/flexik/index.html" },
       { "Python bindings" = "api/python.md" },
       { "C++ bindings" = "api/cpp/html/index.html" },
     ] },
@@ -78,11 +78,11 @@ default_handler = "python"
 docstring_style = "google"
 show_source = false
 merge_init_into_class = true
-# Recovers constructor signatures for quickik's PyO3 classes -- see
+# Recovers constructor signatures for flexik's PyO3 classes -- see
 # docs/griffe_pyo3_constructors.py for why griffe can't do this on its own.
 extensions = ["docs/griffe_pyo3_constructors.py"]
 # On top of the default "!^_[^_]" (hide single-underscore-private members):
-# quickik's classes are compiled PyO3 extension types, so dynamic inspection
+# flexik's classes are compiled PyO3 extension types, so dynamic inspection
 # (see docs/api/python.md) surfaces a few dunders as noise -- `__doc__`/
 # `__module__` (generic str-typed class attributes) and `__new__` (PyO3's
 # constructor slot, generic and undocumented at runtime; its real signature

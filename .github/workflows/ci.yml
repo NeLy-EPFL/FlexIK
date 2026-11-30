@@ -27,7 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build cpp/build -j
-      - run: ./cpp/build/quickik_cpp_tests
+      - run: ./cpp/build/flexik_cpp_tests
 
   python-test:
     runs-on: ubuntu-latest

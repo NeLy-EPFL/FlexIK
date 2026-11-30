@@ -1,7 +1,7 @@
 """Renders a NeuroMechFly-only comparison video for the 2D-observation
-benchmark (`quickik.OrthographicViewXY`, see
-`../quickik_rust/src/observations.rs` and `plot_2d_comparison.py`): the same
-mocap sequence solved twice with `quickik.SequentialSolver` and the
+benchmark (`flexik.OrthographicViewXY`, see
+`../flexik_rust/src/observations.rs` and `plot_2d_comparison.py`): the same
+mocap sequence solved twice with `flexik.SequentialSolver` and the
 NeuroMechFly examples' priors, once from the usual 3D keypoint observations and
 once from only their x/y coordinates (as if seen by a camera looking straight
 down/up the Z axis), overlaid to show how much pose accuracy that missing depth
@@ -34,9 +34,9 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import flexik
 import matplotlib.pyplot as plt
 import numpy as np
-import quickik
 from matplotlib import animation
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch
@@ -81,7 +81,7 @@ def solve(tree, fixtures, observation):
     (see `PRIOR_WEIGHT`), from either the 3D targets (`observation="3d"`) or
     their orthographic XY projection (`"2d"`). Returns one solved `State` per
     frame."""
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(NEUTRAL_WEIGHTS[observation])
     config.add_dof_smoothness_prior(PRIOR_WEIGHT)
 
@@ -95,15 +95,15 @@ def solve(tree, fixtures, observation):
     weights = np.ones((n_frames, n_joints), dtype=np.float32)
     weights[:, 0] = 0.0
     if observation == "3d":
-        sequence = quickik.ObservationSequence.from_arrays(positions, weights)
+        sequence = flexik.ObservationSequence.from_arrays(positions, weights)
     else:
         # One view, so the view axis has length 1.
-        sequence = quickik.ObservationSequence.from_arrays(
-            projections=[quickik.OrthographicViewXY()],
+        sequence = flexik.ObservationSequence.from_arrays(
+            projections=[flexik.OrthographicViewXY()],
             pos_2d=positions[:, None, :, :2],
             weights_2d=weights[:, None],
         )
-    results = quickik.SequentialSolver(tree, config).solve(sequence)
+    results = flexik.SequentialSolver(tree, config).solve(sequence)
     return [result.state for result in results]
 
 

@@ -1,13 +1,13 @@
-// Correctness cross-check and latency/throughput benchmark for quickik's C++
-// bindings, mirroring ../quickik_rust and ../quickik_python/bench.py. From the
+// Correctness cross-check and latency/throughput benchmark for flexik's C++
+// bindings, mirroring ../flexik_rust and ../flexik_python/bench.py. From the
 // repository root:
 //
-//   cmake -S benchmark/quickik_cpp -B benchmark/quickik_cpp/build \
+//   cmake -S benchmark/flexik_cpp -B benchmark/flexik_cpp/build \
 //     -DCMAKE_BUILD_TYPE=Release
-//   cmake --build benchmark/quickik_cpp/build -j
-//   ./benchmark/quickik_cpp/build/quickik_cpp_benchmark
+//   cmake --build benchmark/flexik_cpp/build -j
+//   ./benchmark/flexik_cpp/build/flexik_cpp_benchmark
 //
-// Writes ../plot/results/quickik-cpp-<body>.json per body.
+// Writes ../plot/results/flexik-cpp-<body>.json per body.
 
 #include <algorithm>
 #include <array>
@@ -23,14 +23,14 @@
 #include <string>
 #include <vector>
 
-#include "quickik.hpp"
+#include "flexik.hpp"
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
 // One frame's targets, for every joint but the root.
-using Targets = std::vector<quickik::Vec3>;
+using Targets = std::vector<flexik::Vec3>;
 
 // Directory of the benchmark (set by CMakeLists.txt).
 const std::filesystem::path kBenchmarkDir = BENCHMARK_DIR;
@@ -52,14 +52,14 @@ constexpr int kNThroughputRuns = 5;
 // The default config plus a DOF neutral prior of weight `neutral_weight`.
 // `early_stop = false` sets both tolerances to 0, so every solve runs the full
 // `n_iterations`.
-std::unique_ptr<quickik::SolverConfig> solver_config(float neutral_weight,
+std::unique_ptr<flexik::SolverConfig> solver_config(float neutral_weight,
                                                      bool early_stop) {
-  auto config = quickik::SolverConfig::create();
+  auto config = flexik::SolverConfig::create();
   if (!early_stop) {
-    config = quickik::SolverConfig::create(config->n_iterations(), 0, 0,
+    config = flexik::SolverConfig::create(config->n_iterations(), 0, 0,
                                            config->damping());
   }
-  quickik::unwrap(config->add_dof_neutral_prior(neutral_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(neutral_weight));
   return config;
 }
 
@@ -71,7 +71,7 @@ Targets to_targets(const Json& points) {
 
 // Adds one frame's observations of `targets`, skipping the root (joint 0),
 // which has no keypoint of its own.
-void add_observations(quickik::KeypointObservationList& observations,
+void add_observations(flexik::KeypointObservationList& observations,
                       const Targets& targets) {
   for (size_t i = 0; i < targets.size(); i++) {
     observations.add_position_3d(i + 1, targets[i], 1.0f);
@@ -79,22 +79,22 @@ void add_observations(quickik::KeypointObservationList& observations,
 }
 
 // One frame per target in `frames`, tiled up to `length` frames.
-std::unique_ptr<quickik::ObservationSequence> tiled_sequence(const Json& frames,
+std::unique_ptr<flexik::ObservationSequence> tiled_sequence(const Json& frames,
                                                              size_t length) {
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (size_t i = 0; i < length; i++) {
     auto frame_targets = to_targets(frames[i % frames.size()]["target_ego"]);
     add_observations(*observations, frame_targets);
     frame_lengths.push_back(frame_targets.size());
   }
-  return quickik::unwrap(
-      quickik::ObservationSequence::from_flat(*observations, frame_lengths));
+  return flexik::unwrap(
+      flexik::ObservationSequence::from_flat(*observations, frame_lengths));
 }
 
 // Per-frame RMS and max 3D distance between the solved keypoints in `result`
 // (one per joint, root included) and `targets` (root excluded).
-std::pair<float, float> residual_stats(const quickik::SolverResult& result,
+std::pair<float, float> residual_stats(const flexik::SolverResult& result,
                                        const Targets& targets) {
   auto solved = result.keypoint_pos().value();
   float sum_sq = 0, max = 0;
@@ -109,7 +109,7 @@ std::pair<float, float> residual_stats(const quickik::SolverResult& result,
 }
 
 // Largest absolute angle difference in degrees, modulo 2 pi.
-float angle_error_deg(quickik::diplomat::span<const float> solved,
+float angle_error_deg(flexik::diplomat::span<const float> solved,
                       const std::vector<float>& ground_truth) {
   constexpr float pi = std::numbers::pi_v<float>;
   float worst = 0;
@@ -129,15 +129,15 @@ float angle_error_deg(quickik::diplomat::span<const float> solved,
 // model's forward kinematics, driven by recorded ground-truth joint angles), so
 // the solver should converge to near-zero residual and, without the neutral
 // prior, recover the known angles.
-void run_synthetic_frames(const quickik::KinematicTree& tree,
+void run_synthetic_frames(const flexik::KinematicTree& tree,
                           const Json& frames) {
   std::printf("== Synthetic exact-fit frames (bug hunt), 3D ==\n");
   std::printf("%6s %16s %16s %18s %20s\n", "frame", "kpt rms", "kpt max",
               "angle err deg", "angle err deg (w=0)");
-  auto default_solver = quickik::unwrap(quickik::SingleFrameSolver::create(
+  auto default_solver = flexik::unwrap(flexik::SingleFrameSolver::create(
       tree, *solver_config(kNeutralWeight, true)));
-  auto zero_reg_solver = quickik::unwrap(
-      quickik::SingleFrameSolver::create(tree, *solver_config(0, true)));
+  auto zero_reg_solver = flexik::unwrap(
+      flexik::SingleFrameSolver::create(tree, *solver_config(0, true)));
 
   for (size_t i = 0; i < frames.size(); i++) {
     auto frame_targets = to_targets(frames[i]["target_ego"]);
@@ -145,18 +145,18 @@ void run_synthetic_frames(const quickik::KinematicTree& tree,
     for (const auto& limb : frames[i]["ground_truth_dof_angles_per_leg"]) {
       for (float angle : limb) ground_truth.push_back(angle);
     }
-    auto observations = quickik::KeypointObservationList::create();
+    auto observations = flexik::KeypointObservationList::create();
     add_observations(*observations, frame_targets);
 
-    auto state = quickik::State::neutral_pose(tree);
-    auto result = quickik::unwrap(
+    auto state = flexik::State::neutral_pose(tree);
+    auto result = flexik::unwrap(
         default_solver->solve(*state, *observations, false, true));
     auto [rms, max] = residual_stats(*result, frame_targets);
     float angle_err =
         angle_error_deg(result->state().dof_values(), ground_truth);
 
-    state = quickik::State::neutral_pose(tree);
-    result = quickik::unwrap(
+    state = flexik::State::neutral_pose(tree);
+    result = flexik::unwrap(
         zero_reg_solver->solve(*state, *observations, false, false));
     float angle_err0 =
         angle_error_deg(result->state().dof_values(), ground_truth);
@@ -173,14 +173,14 @@ void run_synthetic_frames(const quickik::KinematicTree& tree,
 }
 
 // Real (noisy) mocap frames, warm-started frame to frame like real usage.
-// Reports quickik's fit residual and, where the fixtures carry flygym.ik's
+// Reports flexik's fit residual and, where the fixtures carry flygym.ik's
 // reconstruction, the distance to it.
-void run_real_frames(const quickik::KinematicTree& tree, const Json& frames) {
+void run_real_frames(const flexik::KinematicTree& tree, const Json& frames) {
   std::printf("== Real mocap frames (cross-solver vs. flygym.ik), 3D ==\n");
   auto sequence = tiled_sequence(frames, frames.size());
-  auto solver = quickik::unwrap(quickik::SequentialSolver::create(
+  auto solver = flexik::unwrap(flexik::SequentialSolver::create(
       tree, *solver_config(kNeutralWeight, true), nullptr));
-  auto results = quickik::unwrap(solver->solve(*sequence, false, true));
+  auto results = flexik::unwrap(solver->solve(*sequence, false, true));
 
   std::vector<float> fit_rms, fit_max, cross_rms, cross_max;
   for (size_t i = 0; i < frames.size(); i++) {
@@ -209,7 +209,7 @@ void run_real_frames(const quickik::KinematicTree& tree, const Json& frames) {
   };
   std::printf("over %zu frames:\n", frames.size());
   std::printf(
-      "  quickik fit residual to target:        rms=%.5f  mean=%.5f  "
+      "  flexik fit residual to target:        rms=%.5f  mean=%.5f  "
       "max=%.5f\n",
       rms_of(fit_rms), mean(fit_rms), max_of(fit_max));
   if (cross_rms.empty()) {
@@ -251,13 +251,13 @@ double summarize(const char* label, std::vector<double> samples_us) {
 // Single-frame latency: a fresh neutral pose solved against a fixed target
 // every call (no warm start). Returns one sample per call, in microseconds.
 std::vector<double> bench_single_frame_latency(
-    const quickik::KinematicTree& tree,
-    const quickik::KeypointObservationList& observations, bool early_stop) {
-  auto solver = quickik::unwrap(quickik::SingleFrameSolver::create(
+    const flexik::KinematicTree& tree,
+    const flexik::KeypointObservationList& observations, bool early_stop) {
+  auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(
       tree, *solver_config(kNeutralWeight, early_stop)));
   std::vector<double> samples;
   for (int i = 0; i < kNWarmupCalls + kNLatencyCalls; i++) {
-    auto state = quickik::State::neutral_pose(tree);
+    auto state = flexik::State::neutral_pose(tree);
     auto start = Clock::now();
     auto result = solver->solve(*state, observations, false, false);
     if (i >= kNWarmupCalls) samples.push_back(elapsed_s(start) * 1e6);
@@ -284,13 +284,13 @@ double median_elapsed_s(F run) {
 // warm-started from the previous one, starting from the neutral pose like a
 // fresh recording. Returns the elapsed time in seconds.
 double bench_single_thread_throughput(
-    const quickik::KinematicTree& tree,
-    const quickik::ObservationSequence& sequence) {
-  auto solver = quickik::unwrap(quickik::SequentialSolver::create(
+    const flexik::KinematicTree& tree,
+    const flexik::ObservationSequence& sequence) {
+  auto solver = flexik::unwrap(flexik::SequentialSolver::create(
       tree, *solver_config(kNeutralWeight, true), nullptr));
   return median_elapsed_s([&] {
-    quickik::unwrap(solver->reset(nullptr));
-    quickik::unwrap(solver->solve(sequence, false, false));
+    flexik::unwrap(solver->reset(nullptr));
+    flexik::unwrap(solver->solve(sequence, false, false));
   });
 }
 
@@ -298,23 +298,23 @@ double bench_single_thread_throughput(
 // `n_workers` workers and no overlap between chunks. Returns the elapsed time
 // in seconds.
 double bench_multithread_throughput(
-    const quickik::KinematicTree& tree,
-    const quickik::ObservationSequence& sequence, size_t n_workers) {
-  auto solver = quickik::unwrap(quickik::SequentialSolver::create(
+    const flexik::KinematicTree& tree,
+    const flexik::ObservationSequence& sequence, size_t n_workers) {
+  auto solver = flexik::unwrap(flexik::SequentialSolver::create(
       tree, *solver_config(kNeutralWeight, true), nullptr));
   return median_elapsed_s([&] {
-    quickik::unwrap(
+    flexik::unwrap(
         solver->solve_parallel(sequence, n_workers, 0, false, false));
   });
 }
 
-// Runs every metric and writes ../plot/results/quickik-cpp-<body>.json.
+// Runs every metric and writes ../plot/results/flexik-cpp-<body>.json.
 void run_performance(const std::string& body,
-                     const quickik::KinematicTree& tree, const Json& fixtures) {
+                     const flexik::KinematicTree& tree, const Json& fixtures) {
   std::printf("== Performance, 3D ==\n");
 
   // The same target as the Rust and Python benchmarks.
-  auto observations = quickik::KeypointObservationList::create();
+  auto observations = flexik::KeypointObservationList::create();
   add_observations(*observations,
                    to_targets(fixtures["synthetic_frames"][0]["target_ego"]));
   std::printf("-- single-frame latency, early stopping --\n");
@@ -349,7 +349,7 @@ void run_performance(const std::string& body,
       n_frames, elapsed * 1e3, multi_thread_fps);
 
   Json results = {
-      {"name", "quickik-cpp"},
+      {"name", "flexik-cpp"},
       {"body", body},
       {"language", "cpp"},
       {"formulation", "whole-tree"},
@@ -361,7 +361,7 @@ void run_performance(const std::string& body,
       {"notes", nullptr},
   };
   auto path =
-      kBenchmarkDir / "plot/results" / ("quickik-cpp-" + body + ".json");
+      kBenchmarkDir / "plot/results" / ("flexik-cpp-" + body + ".json");
   std::filesystem::create_directories(path.parent_path());
   std::ofstream(path) << results.dump(2) << "\n";
 }
@@ -377,7 +377,7 @@ int main() {
   }};
   for (const auto& [body, body_plan, fixtures_file] : bodies) {
     std::printf("===== body: %s =====\n\n", body.c_str());
-    auto tree = quickik::unwrap(quickik::KinematicTree::from_json_file(
+    auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file(
         (kBenchmarkDir / body_plan).string()));
     Json fixtures = Json::parse(std::ifstream(kBenchmarkDir / fixtures_file));
 

@@ -2,18 +2,18 @@ mod common;
 
 use std::sync::Arc;
 
-use nalgebra::{Vector2, Vector3};
-use quickik::observation::{
+use flexik::observation::{
     KeypointObservation, ObservationSequence, OrthographicViewXY, Projection,
 };
-use quickik::sequential_solver::SequentialSolver;
-use quickik::solver::SolverConfig;
-use quickik::state::State;
+use flexik::sequential_solver::SequentialSolver;
+use flexik::solver::SolverConfig;
+use flexik::state::State;
+use nalgebra::{Vector2, Vector3};
 
 use common::{branching_tree, max_abs_diff, observations_3d, some_pose};
 
 /// A smooth motion: `some_pose` scaled by a factor ramping from 0.5 to 1.5.
-fn motion(tree: &Arc<quickik::body_plan::KinematicTree>, n_frames: usize) -> Vec<State> {
+fn motion(tree: &Arc<flexik::body_plan::KinematicTree>, n_frames: usize) -> Vec<State> {
     let base = some_pose(tree);
     (0..n_frames)
         .map(|i| {

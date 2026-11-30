@@ -10,7 +10,7 @@ use crate::to_py_err;
 
 /// Every `BatchedSolver.solve` item's result, as stacked arrays (natural for
 /// PyTorch). Immutable.
-#[pyclass(module = "quickik", frozen)]
+#[pyclass(module = "flexik", frozen)]
 pub(crate) struct BatchedSolverResult {
     /// `(batch_size, n_dofs)`.
     #[pyo3(get)]
@@ -42,10 +42,10 @@ pub(crate) struct BatchedSolverResult {
 }
 
 /// Solves a batch of fully independent items in parallel, each starting from
-/// the neutral pose, e.g. for training with autodiff (see `quickik.torch`).
-#[pyclass(module = "quickik")]
+/// the neutral pose, e.g. for training with autodiff (see `flexik.torch`).
+#[pyclass(module = "flexik")]
 pub(crate) struct BatchedSolver {
-    inner: quickik_core::batched_solver::BatchedSolver,
+    inner: flexik_core::batched_solver::BatchedSolver,
 }
 
 #[pymethods]
@@ -61,7 +61,7 @@ impl BatchedSolver {
         config: SolverConfig,
         n_workers: isize,
     ) -> PyResult<Self> {
-        let solver = quickik_core::batched_solver::BatchedSolver::new(
+        let solver = flexik_core::batched_solver::BatchedSolver::new(
             &kinematic_tree.inner,
             &config.inner,
             n_workers,
@@ -108,8 +108,8 @@ impl BatchedSolver {
 
 fn to_py_result(
     py: Python<'_>,
-    solver: &quickik_core::batched_solver::BatchedSolver,
-    result: quickik_core::batched_solver::BatchedSolverResult,
+    solver: &flexik_core::batched_solver::BatchedSolver,
+    result: flexik_core::batched_solver::BatchedSolverResult,
 ) -> PyResult<BatchedSolverResult> {
     let tree = solver.kinematic_tree();
     let batch_size = result.dof_values.len();

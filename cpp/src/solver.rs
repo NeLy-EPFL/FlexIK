@@ -1,7 +1,7 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
-    use quickik_core::solver;
+    use flexik_core::solver;
 
     use crate::body_plan::ffi::KinematicTree;
     use crate::error::ffi::Error;
@@ -222,7 +222,7 @@ pub mod ffi {
 
 /// Converts a sequence solve's results.
 pub(crate) fn result_list(
-    results: Vec<quickik_core::solver::SolverResult>,
+    results: Vec<flexik_core::solver::SolverResult>,
 ) -> Box<ffi::SolverResultList> {
     Box::new(ffi::SolverResultList(
         results.into_iter().map(Into::into).collect(),

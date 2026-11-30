@@ -19,20 +19,20 @@ The 2D inputs are simulated by projecting the recorded 3D positions.
 ## Running
 
 ```sh
-cargo run --release -p quickik --example from_3d -- neuromechfly  # Rust; or g1, likewise for the other examples
+cargo run --release -p flexik --example from_3d -- neuromechfly  # Rust; or g1, likewise for the other examples
 uv run examples/python/from_3d.py neuromechfly                    # Python
 ./examples/cpp/build/from_3d neuromechfly                         # C++, after building (below)
 uv run examples/plot_results.py                                   # plot every */output/*.json
 uv run examples/plot_results.py --pdf-frame 0 <file.json> ...     # also save frame 0 as PDF
 ```
 
-The C++ examples are built with CMake, which also builds QuickIK's C++ bindings (needs a Rust toolchain and a C++20 compiler) and downloads [nlohmann/json](https://github.com/nlohmann/json) for reading and writing JSON:
+The C++ examples are built with CMake, which also builds FlexIK's C++ bindings (needs a Rust toolchain and a C++20 compiler) and downloads [nlohmann/json](https://github.com/nlohmann/json) for reading and writing JSON:
 
 ```sh
 cmake -S examples/cpp -B examples/cpp/build -DCMAKE_BUILD_TYPE=Release
 cmake --build examples/cpp/build -j
 ```
 
-The Python examples declare their dependencies inline, including QuickIK's Python bindings by path, so `uv run` builds the bindings from source (needs a Rust toolchain) and rebuilds them when the Rust code changes. Alternatively, install the bindings into your own environment (see `docs/getting-started/installation.md`) and use `python` instead of `uv run`.
+The Python examples declare their dependencies inline, including FlexIK's Python bindings by path, so `uv run` builds the bindings from source (needs a Rust toolchain) and rebuilds them when the Rust code changes. Alternatively, install the bindings into your own environment (see `docs/getting-started/installation.md`) and use `python` instead of `uv run`.
 
 Every example writes numbers rounded to 3 decimal places to `<language>/output/<example>_<body>.json`, with the same fields in every language: `example`, `body`, `language`, `units`, `fps`, `joint_names`, `parents`, `observations` (`joint_indices`, `positions`), `fit` (`root_pos`, `root_quat_wxyz`, `dof_values`, `keypoint_positions`, all per frame), `views` (per camera: `name`, `image_size`, `projection` parameters, and `observed` 2D positions per frame), and `solve_time_s`.

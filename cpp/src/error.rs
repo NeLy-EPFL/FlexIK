@@ -1,5 +1,5 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
     use std::fmt::Write;
 
@@ -17,17 +17,17 @@ pub mod ffi {
         InvalidInput,
     }
 
-    /// The error of every fallible function. Use `quickik::unwrap` to throw it
-    /// as a `quickik::Exception` instead.
+    /// The error of every fallible function. Use `flexik::unwrap` to throw it
+    /// as a `flexik::Exception` instead.
     #[diplomat::opaque]
-    pub struct Error(pub(crate) quickik_core::Error);
+    pub struct Error(pub(crate) flexik_core::Error);
 
     impl Error {
         pub fn kind(&self) -> ErrorKind {
             match self.0 {
-                quickik_core::Error::Io(_) => ErrorKind::Io,
-                quickik_core::Error::Json(_) => ErrorKind::Json,
-                quickik_core::Error::InvalidInput(_) => ErrorKind::InvalidInput,
+                flexik_core::Error::Io(_) => ErrorKind::Io,
+                flexik_core::Error::Json(_) => ErrorKind::Json,
+                flexik_core::Error::InvalidInput(_) => ErrorKind::InvalidInput,
             }
         }
 
@@ -39,13 +39,13 @@ pub mod ffi {
 }
 
 /// Lets `?` convert core errors in functions returning `Result<_, Box<Error>>`.
-impl From<quickik_core::Error> for Box<ffi::Error> {
-    fn from(err: quickik_core::Error) -> Self {
+impl From<flexik_core::Error> for Box<ffi::Error> {
+    fn from(err: flexik_core::Error) -> Self {
         Box::new(ffi::Error(err))
     }
 }
 
 /// Shorthand for an `InvalidInput` error.
 pub(crate) fn invalid_input(message: impl Into<String>) -> Box<ffi::Error> {
-    quickik_core::Error::InvalidInput(message.into()).into()
+    flexik_core::Error::InvalidInput(message.into()).into()
 }

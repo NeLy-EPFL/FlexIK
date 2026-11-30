@@ -1,4 +1,4 @@
-"""Forward kinematics for a QuickIK body-plan JSON, matching `src/forward.rs`'s
+"""Forward kinematics for a FlexIK body-plan JSON, matching `src/forward.rs`'s
 exact algorithm (see `evaluate_frame_at_joint`): for each joint in parent-
 before-child order,
 
@@ -16,8 +16,8 @@ Used to generate G1's synthetic exact-fit frames (from self-sampled angles)
 -- see `lafan1_bvh.py` for the raw motion capture's own from-scratch FK,
 used to turn *its* joint angles into `target_ego` keypoint positions.
 
-This is a from-scratch reimplementation (does not call into QuickIK), same
-role as ../quickik_python/bench.py's own `forward_kinematics` cross-check
+This is a from-scratch reimplementation (does not call into FlexIK), same
+role as ../flexik_python/bench.py's own `forward_kinematics` cross-check
 against the fly's exported body plan.
 """
 
@@ -26,7 +26,7 @@ from scipy.spatial.transform import Rotation as R
 
 
 def quat_wxyz_to_scipy(wxyz):
-    """QuickIK's body-plan quaternion convention ([w, x, y, z]) -> scipy's
+    """FlexIK's body-plan quaternion convention ([w, x, y, z]) -> scipy's
     ([x, y, z, w])."""
     w, x, y, z = wxyz
     return R.from_quat([x, y, z, w])

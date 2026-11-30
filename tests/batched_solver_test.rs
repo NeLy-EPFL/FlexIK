@@ -2,10 +2,10 @@ mod common;
 
 use std::sync::Arc;
 
-use quickik::batched_solver::BatchedSolver;
-use quickik::observation::ObservationSequence;
-use quickik::solver::{SingleFrameSolver, SolverConfig};
-use quickik::state::State;
+use flexik::batched_solver::BatchedSolver;
+use flexik::observation::ObservationSequence;
+use flexik::solver::{SingleFrameSolver, SolverConfig};
+use flexik::state::State;
 
 use common::{branching_tree, observations_3d, some_pose};
 

@@ -1,10 +1,10 @@
-//! PyO3 bindings for the `quickik` crate. Classes, methods and argument names
+//! PyO3 bindings for the `flexik` crate. Classes, methods and argument names
 //! mirror the Rust API, so the same program reads almost the same in both
 //! languages. Python-specific differences:
 //!
 //! - Vectors and matrices are NumPy `float32` arrays. Arguments accept anything
 //!   array-like (lists, tuples, arrays of any float dtype).
-//! - Errors (`quickik::Error`) are raised as `ValueError`, or `OSError` for
+//! - Errors (`flexik::Error`) are raised as `ValueError`, or `OSError` for
 //!   I/O errors.
 //! - Projections are subclasses of one `Projection` base class (Rust: variants
 //!   of the `Projection` enum, shared via `Arc`).
@@ -24,9 +24,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// Converts a core error into the matching Python exception.
-pub(crate) fn to_py_err(err: quickik_core::Error) -> PyErr {
+pub(crate) fn to_py_err(err: flexik_core::Error) -> PyErr {
     match err {
-        quickik_core::Error::Io(err) => err.into(),
+        flexik_core::Error::Io(err) => err.into(),
         err => PyValueError::new_err(err.to_string()),
     }
 }
@@ -84,7 +84,7 @@ where
 }
 
 #[pymodule]
-fn quickik(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn flexik(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<body_plan::DofType>()?;
     m.add_class::<body_plan::Dof>()?;
     m.add_class::<body_plan::Joint>()?;

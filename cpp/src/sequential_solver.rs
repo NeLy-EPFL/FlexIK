@@ -1,7 +1,7 @@
 #[diplomat::bridge]
-#[diplomat::abi_rename = "quickik_{0}"]
+#[diplomat::abi_rename = "flexik_{0}"]
 pub mod ffi {
-    use quickik_core::sequential_solver;
+    use flexik_core::sequential_solver;
 
     use crate::body_plan::ffi::KinematicTree;
     use crate::error::ffi::Error;

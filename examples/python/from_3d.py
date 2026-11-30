@@ -1,9 +1,9 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy", "quickik"]
+# dependencies = ["numpy", "flexik"]
 #
 # [tool.uv.sources]
-# quickik = { path = "../../python" }
+# flexik = { path = "../../python" }
 # ///
 """Example fitting DOF angles from keypoint observations in 3D.
 
@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-import quickik
+import flexik
 
 # Data utilities for the specific demos
 from util import IkOutput, Trajectory, save_output
@@ -37,7 +37,7 @@ from util import IkOutput, Trajectory, save_output
 
 def run_ik_from_3d_obs(body_plan_path, trajectory_path, prior_weight):
     # ===== Step 1: Load the body plan ========================================
-    tree = quickik.KinematicTree.from_json_file(body_plan_path)
+    tree = flexik.KinematicTree.from_json_file(body_plan_path)
 
     # ===== Step 2: Load the motion trajectory ================================
     # This is the part that you would replace with your own data. For these
@@ -49,20 +49,20 @@ def run_ik_from_3d_obs(body_plan_path, trajectory_path, prior_weight):
     # Keypoint positions are given in 3D, so we use KeypointObservation.position_3d.
     frames = [
         [
-            quickik.KeypointObservation.position_3d(joint, pos, weight=1.0)
+            flexik.KeypointObservation.position_3d(joint, pos, weight=1.0)
             for joint, pos in zip(joint_indices, positions, strict=True)
         ]
         for positions in trajectory.positions
     ]
 
     # ===== Step 3: Configure the solver ======================================
-    config = quickik.SolverConfig()
+    config = flexik.SolverConfig()
     config.add_dof_neutral_prior(prior_weight)  # favor natural poses
     config.add_dof_smoothness_prior(prior_weight)  # favor smooth motion
 
     # ===== Step 4: Solve =====================================================
-    solver = quickik.SequentialSolver(tree, config)
-    sequence = quickik.ObservationSequence.from_lists(frames)
+    solver = flexik.SequentialSolver(tree, config)
+    sequence = flexik.ObservationSequence.from_lists(frames)
     start = time.perf_counter()
     # Set with_grad=False to skip gradient tracking
     # Set with_fk=True to have forward kinematics (fitted keypoint positions) in results
@@ -72,7 +72,7 @@ def run_ik_from_3d_obs(body_plan_path, trajectory_path, prior_weight):
     return IkOutput(tree, trajectory, joint_indices, results, solve_time)
 
 
-# ===== Main and helper functions below (unrelated to core QuickIK logic) =====
+# ===== Main and helper functions below (unrelated to core FlexIK logic) =====
 
 
 def main():

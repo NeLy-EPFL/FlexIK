@@ -1,17 +1,17 @@
-"""Compares QuickIK's IK from 2D observations (an orthographic XY view, i.e. 3D
+"""Compares FlexIK's IK from 2D observations (an orthographic XY view, i.e. 3D
 targets with Z dropped) against its 3D-observation baseline, on NeuroMechFly
 with the Rust API only. None of the other benchmarked libraries support 2D
-observations, so there's nothing to compare against there, and every QuickIK
+observations, so there's nothing to compare against there, and every FlexIK
 binding runs the same solver. No G1 data either (see
-`../quickik_rust/src/main.rs`).
+`../flexik_rust/src/main.rs`).
 
 Reads, both under results/:
-  - quickik-rust-neuromechfly.json (3D baseline; written by the existing 3D
+  - flexik-rust-neuromechfly.json (3D baseline; written by the existing 3D
     benchmark)
-  - quickik-rust-2d-xyview-neuromechfly.json (written by this repo's Rust 2D
+  - flexik-rust-2d-xyview-neuromechfly.json (written by this repo's Rust 2D
     benchmark)
   - errors-neuromechfly.json (per-frame fit-residual distributions for both,
-    see `../quickik_rust/src/errors.rs`)
+    see `../flexik_rust/src/errors.rs`)
 
 Writes results/comparison-2d.{pdf,svg}. Usage (with devtools-pyenv/'s shared
 venv active):
@@ -89,10 +89,10 @@ def load_perf_results():
     """observation -> result dict ("3d"/"xyview"), skipping either that isn't
     present."""
     results = {}
-    path_3d = RESULTS_DIR / f"quickik-rust-{BODY}.json"
+    path_3d = RESULTS_DIR / f"flexik-rust-{BODY}.json"
     if path_3d.exists():
         results["3d"] = json.loads(path_3d.read_text())
-    path_xyview = RESULTS_DIR / f"quickik-rust-2d-xyview-{BODY}.json"
+    path_xyview = RESULTS_DIR / f"flexik-rust-2d-xyview-{BODY}.json"
     if path_xyview.exists():
         results["xyview"] = json.loads(path_xyview.read_text())
     return results
@@ -265,7 +265,7 @@ def plot_chart(results, errors):
 if __name__ == "__main__":
     results = load_perf_results()
     errors = load_errors()
-    print("=== QuickIK 2D (XY view) vs. 3D -- NeuroMechFly, Rust ===")
+    print("=== FlexIK 2D (XY view) vs. 3D -- NeuroMechFly, Rust ===")
     print_table(results)
     if errors is None:
         print(
