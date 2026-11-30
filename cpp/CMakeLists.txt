@@ -1,8 +1,7 @@
 # Builds QuickIK's C++ bindings as the CMake target `quickik` (a static library
-# plus headers), and, if this is the top-level project, their tests and the
-# benchmark in ../benchmark/quickik_cpp/. To use
-# QuickIK from another CMake project, add this directory with
-# `add_subdirectory` and link `quickik`, as examples/cpp/CMakeLists.txt does.
+# plus headers), and, if this is the top-level project, their tests. To use
+# QuickIK from another CMake project, add this directory with `add_subdirectory`
+# and link `quickik`, as examples/cpp/CMakeLists.txt does.
 #
 # The library itself is built by cargo (`cargo build -p quickik-cpp`), which
 # also generates the headers in include/quickik/ (see build.rs).
@@ -11,7 +10,7 @@ cmake_minimum_required(VERSION 3.21)
 project(quickik_cpp LANGUAGES CXX)
 
 option(QUICKIK_CPP_RELEASE "Build the Rust side in release mode" ON)
-option(QUICKIK_CPP_BUILD_TESTS "Build the C++ bindings' tests and benchmark" ${PROJECT_IS_TOP_LEVEL})
+option(QUICKIK_CPP_BUILD_TESTS "Build the C++ bindings' tests" ${PROJECT_IS_TOP_LEVEL})
 
 if(QUICKIK_CPP_RELEASE)
   set(QUICKIK_CARGO_ARGS --release)
@@ -47,10 +46,4 @@ add_dependencies(quickik quickik_cargo_build)
 if(QUICKIK_CPP_BUILD_TESTS)
   add_executable(quickik_cpp_tests tests/test_main.cpp)
   target_link_libraries(quickik_cpp_tests PRIVATE quickik)
-
-  set(QUICKIK_BENCHMARK_DIR ${QUICKIK_REPO_DIR}/benchmark)
-  add_executable(quickik_cpp_benchmark ${QUICKIK_BENCHMARK_DIR}/quickik_cpp/bench_cpp.cpp)
-  target_link_libraries(quickik_cpp_benchmark PRIVATE quickik)
-  target_compile_definitions(quickik_cpp_benchmark PRIVATE QUICKIK_ASSETS_DIR="${QUICKIK_BENCHMARK_DIR}/assets")
-  target_compile_options(quickik_cpp_benchmark PRIVATE -O3)
 endif()

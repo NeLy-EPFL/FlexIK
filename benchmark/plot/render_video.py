@@ -7,9 +7,9 @@ same warm-start sequence the throughput benchmark solves, so the fit shown
 here is a genuine continuous-tracking result, not a slideshow of
 independently solved poses).
 
-Solves each body's whole sequence once with `quickik.SequenceSolver` (warm-
-started frame to frame, exactly like `../quickik_python/bench.py`'s
-`bench_solve_sequence`), then re-derives every joint's world position from
+Solves each body's whole sequence once with `quickik.SequentialSolver` (warm-
+started frame to frame, like `../quickik_python/bench.py`'s throughput
+benchmark), then re-derives every joint's world position from
 the solved state via an independent from-JSON forward-kinematics replica
 (same technique as that script's own `forward_kinematics`, extended here to
 return every node -- including the root -- rather than just the tracked
@@ -73,7 +73,7 @@ BODIES = {
         "padding": 1.02,
         "up_reference": None,
         "missing_keypoints": [],
-        # 10x Solver's own default neutral_weight (1e-3), matching G1's own
+        # 10x the benchmark's neutral prior weight (1e-3), matching G1's own
         # weight below and render_video_2d.WEIGHT_2D_XYVIEW: same magnitude
         # for consistency across all three fits in this file/its companion.
         "weight": 0.01,
@@ -134,7 +134,7 @@ BODIES = {
         # the hand's own position residual (they're its ancestors in the
         # chain), and the whole shoulder+elbow+wrist assembly is a redundant
         # manipulator for that single 3D target: with only
-        # Solver's default weak 1e-3 neutral_weight pulling toward neutral,
+        # the benchmark's weak 1e-3 neutral prior pulling toward neutral,
         # the solver was consistently using the wrist as free self-motion to
         # (partly) compensate for the arm's coarse rescale mismatch, landing
         # on a stable but visually wrong ~50-degree wrist bend every frame.
@@ -211,18 +211,16 @@ def forward_kinematics_full(joints, dof_offsets, dof_angles, root_pos, root_rot_
 
 
 def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
-    """Warm-started solve over `native_rate_frames`, exactly like the
-    throughput benchmark (see `../quickik_python/bench.py`'s
-    `bench_solve_sequence`); returns one `SolverResult` per frame.
-    `missing_keypoints` (body-plan joint names) get weight 0 (treated as
-    missing) instead of their fixture target every frame; see `BODIES`'
-    own `missing_keypoints` comment for why G1 needs this. `weight`
-    overrides the solver's default `neutral_weight` when given; see `BODIES`'
-    own comment for why G1 needs a stronger one."""
+    """Warm-started solve over `native_rate_frames`, like the throughput
+    benchmark; returns one solved `State` per frame. `missing_keypoints`
+    (body-plan joint names) are left unobserved every frame; see `BODIES`' own
+    `missing_keypoints` comment for why G1 needs this. `weight` overrides the
+    benchmark's DOF neutral prior weight (1e-3) when given; see `BODIES`' own
+    comment for why both bodies use a stronger one."""
     leg_joint_names = fixtures["leg_joint_names"]
     missing_indices = {leg_joint_names.index(name) for name in missing_keypoints}
-    kwargs = {} if weight is None else {"neutral_weight": weight}
-    seq = quickik.SequenceSolver(tree, **kwargs)
+    config = quickik.SolverConfig()
+    config.add_dof_neutral_prior(1e-3 if weight is None else weight)
 
     frames = fixtures["native_rate_frames"]
     n_joints = tree.n_joints
@@ -234,7 +232,9 @@ def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
             positions[t, i + 1] = p
             if i in missing_indices:
                 weights[t, i + 1] = 0.0
-    return seq.solve(positions, weights)
+    sequence = quickik.ObservationSequence.from_arrays(positions, weights)
+    results = quickik.SequentialSolver(tree, config).solve(sequence)
+    return [result.state for result in results]
 
 
 def up_alignment_rotation(fitted_frames, full_name_idx, up_reference):
@@ -277,7 +277,7 @@ def prepare_body(name):
 
     fitted_positions = [
         forward_kinematics_full(
-            joints, dof_offsets, s.dof_angles, s.root_pos, s.root_rot
+            joints, dof_offsets, s.dof_values, s.root_pos, s.root_quat
         )
         for s in states
     ]

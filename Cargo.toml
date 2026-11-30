@@ -6,7 +6,6 @@ edition = "2024"
 
 [workspace]
 members = [
-    "quickik_old",
     "python",
     "cpp",
     "benchmark/quickik_rust",
@@ -24,8 +23,6 @@ thiserror = "2"
 [dev-dependencies]
 # Lets the examples (de)serialize vectors as JSON `[x, y, z]` arrays.
 nalgebra = { version = "0.35", features = ["serde-serialize"] }
-# Only for cross-checking results against the pre-redesign version.
-quickik_old = { path = "quickik_old" }
 
 # Examples live in per-language subfolders of examples/, so they're listed here.
 [[example]]

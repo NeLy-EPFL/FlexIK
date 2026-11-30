@@ -1,70 +1,57 @@
-//! Correctness cross-check and throughput/latency benchmark for quickik,
-//! against reference fixtures. Rust API only (no quickik Python bindings
-//! exercised here). Runs the same harness once per body in [`BODIES`]. See
-//! `README.md` for background and how to regenerate the fixtures.
+//! Correctness cross-check and latency/throughput benchmark for quickik's Rust
+//! API, mirroring `../quickik_python/bench.py` and `../quickik_cpp/bench.cpp`.
+//! Run from anywhere in the repository with
+//!
+//!     cargo run --release -p quickik-benchmark
+//!
+//! Writes `../plot/results/quickik-rust-<body>.json` per body, plus the 2D
+//! (orthographic XY) results and error distributions for NeuroMechFly that
+//! `../plot/plot_2d_comparison.py` reads.
 
 use std::sync::Arc;
 
 use quickik::body_plan::KinematicTree;
-use quickik_benchmark::{correctness, errors, fixtures, perf, regression};
+use quickik_benchmark::observations::ObservationMode;
+use quickik_benchmark::{assets_dir, correctness, errors, fixtures, perf};
 
-/// One body to benchmark: its body plan and matching fixtures file.
-struct BodyConfig {
-    name: &'static str,
-    body_plan: &'static str,
-    fixtures: &'static str,
-}
-
-const BODIES: &[BodyConfig] = &[
-    BodyConfig {
-        name: "neuromechfly",
-        body_plan: "../../examples/assets/neuromechfly/body_plan.json",
-        fixtures: "fixtures.json",
-    },
-    BodyConfig {
-        name: "g1",
-        body_plan: "../../examples/assets/g1/body_plan.json",
-        fixtures: "fixtures_g1.json",
-    },
+/// Each body's name, body plan, and fixtures, relative to `benchmark/assets/`.
+const BODIES: [(&str, &str, &str); 2] = [
+    (
+        "neuromechfly",
+        "../../examples/assets/neuromechfly/body_plan.json",
+        "fixtures.json",
+    ),
+    (
+        "g1",
+        "../../examples/assets/g1/body_plan.json",
+        "fixtures_g1.json",
+    ),
 ];
 
-fn main() {
-    let assets_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
-
-    for body in BODIES {
-        println!("\n########## body: {} ##########\n", body.name);
-
-        let tree = Arc::new(KinematicTree::from_json_file(
-            assets_dir.join(body.body_plan),
-        ));
-        let fixtures = fixtures::load(assets_dir.join(body.fixtures));
-
-        println!(
-            "Loaded body plan: {} joints, {} dofs, state_dim={}\n",
-            tree.n_joints(),
-            tree.n_dofs(),
-            tree.state_dim()
-        );
-        let leg_joint_names: Vec<&str> = tree.joints[1..].iter().map(|j| j.name.as_str()).collect();
+fn main() -> quickik::Result<()> {
+    for (body, body_plan, fixtures) in BODIES {
+        println!("===== body: {body} =====\n");
+        let tree = Arc::new(KinematicTree::from_json_file(assets_dir().join(body_plan))?);
+        let fixtures = fixtures::load(assets_dir().join(fixtures));
+        let joint_names: Vec<&str> = tree.joint_names().skip(1).collect();
         assert_eq!(
-            leg_joint_names, fixtures.leg_joint_names,
-            "{}'s leg_joint_names order doesn't match the loaded body plan's joints[1..]; \
-             regenerate fixtures with scripts/generate_fixtures.py",
-            body.fixtures
+            joint_names, fixtures.leg_joint_names,
+            "fixtures don't match the body plan's joints; regenerate them"
         );
 
-        correctness::run_all(&tree, &fixtures);
-        perf::run_all(&tree, &fixtures, body.name);
-        regression::run(&tree, body.name);
-
-        // Same task, but observed only in 2D via ortho-XY projection (see twod.rs) --
-        // NeuroMechFly only for now (G1's more symmetric limb structure is
-        // even more prone to the mirror ambiguity of monocular 2D fitting;
-        // its 2D fit hasn't been validated).
-        if body.name == "neuromechfly" {
-            correctness::run_all_2d(&tree, &fixtures);
-            perf::run_all_2d(&tree, &fixtures, body.name);
-            errors::write_errors_json(&tree, &fixtures, body.name);
+        let mut modes = vec![ObservationMode::Position3D];
+        // 2D only for NeuroMechFly: G1's more symmetric limbs make it even more
+        // prone to the mirror ambiguity of fitting a single 2D view.
+        if body == "neuromechfly" {
+            modes.push(ObservationMode::orthographic_xy());
+        }
+        for mode in &modes {
+            correctness::run(&tree, &fixtures, mode)?;
+            perf::run(&tree, &fixtures, mode, body)?;
+        }
+        if body == "neuromechfly" {
+            errors::write_errors_json(&tree, &fixtures, body)?;
         }
     }
+    Ok(())
 }

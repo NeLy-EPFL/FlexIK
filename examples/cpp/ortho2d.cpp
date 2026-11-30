@@ -37,7 +37,7 @@
 
 const std::array<float, 2> kImageSize = {640.0f, 480.0f};
 
-CameraView emulate_bottom_view(const Trajectory& trajectory, float scale);
+CameraView emulate_xy_view(const Trajectory& trajectory, float scale);
 std::unique_ptr<quickik::State> neutral_pose_on_ground(
     const quickik::KinematicTree& tree);
 
@@ -59,7 +59,7 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
   // We emulate 2D observations by dropping the Z coordinate (orthographic
   // projection). In real applications, these would come directly from a 2D pose
   // model.
-  auto view = emulate_bottom_view(trajectory, scale);
+  auto view = emulate_xy_view(trajectory, scale);
   // Make one list of KeypointObservations for all frames, and record how many
   // of them belong to each frame. Each observation carries the projection it
   // was observed in. Pixel errors are `scale` times larger than position
@@ -116,7 +116,7 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
 // Emulates a camera below the body with its image axes along world X and Y, at
 // `scale` pixels per unit length (`uv = scale * (x, y) + offset`), centered on
 // the trajectory's mean position.
-CameraView emulate_bottom_view(const Trajectory& trajectory, float scale) {
+CameraView emulate_xy_view(const Trajectory& trajectory, float scale) {
   auto center = trajectory.mean_position();
   quickik::Vec2 offset{kImageSize[0] / 2 - scale * center.x,
                        kImageSize[1] / 2 - scale * center.y};
@@ -127,8 +127,7 @@ CameraView emulate_bottom_view(const Trajectory& trajectory, float scale) {
     auto& uvs = observed.emplace_back();
     for (const auto& p : positions) uvs.push_back(projection->project(p));
   }
-  return {"bottom view", kImageSize, std::move(projection),
-          std::move(observed)};
+  return {"XY view", kImageSize, std::move(projection), std::move(observed)};
 }
 
 // The neutral pose, lifted so that its lowest keypoint is on the ground (z =

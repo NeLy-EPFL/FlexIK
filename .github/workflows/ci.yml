@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Also exercises the cpp/ (cxx) crate, since it's a workspace member --
+      # Also exercises the cpp/ (Diplomat) crate, since it's a workspace member --
       # this just builds it, as it has no #[test]s of its own (see the
       # cpp-test job below for the C++ bindings' own suite). python/'s
       # bindings have their own pytest suite -- see the python-test job below.

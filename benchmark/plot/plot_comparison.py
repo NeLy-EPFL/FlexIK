@@ -4,7 +4,9 @@ matplotlib is available) comparing both bodies at once -- currently
 `neuromechfly` (a fly) and `g1` (a Unitree G1 humanoid; see
 ../preprocessing/README.md for how its assets are generated). Every result
 JSON carries a `"body"` field; this script groups by it and writes
-`comparison.svg` with each library's bar replaced by a NeuroMechFly/G1 pair.
+`comparison.{pdf,svg}` with each library's bar replaced by a NeuroMechFly/G1
+pair, plus `comparison-logx.{pdf,svg}`, the same chart with a log-scale x axis
+and half-width panels.
 
 Only `formulation: "whole-tree"` results are compared here -- results
 solving the body's actual problem (floating base + every limb/keypoint,
@@ -33,6 +35,16 @@ MAX_ITERATIONS_PER_SOLVE = 10
 # Padding past the widest bar's tip, as a fraction of that bar's value --
 # leaves room for that bar's value label.
 XLIM_PAD = 1.15
+# Same as XLIM_PAD, for the log-x chart: a multiplicative pad is a fixed
+# distance on a log axis, so it needs to be larger there.
+LOG_XLIM_PAD = 4.0
+
+# Width of each panel's axes (inches) in the linear-x chart; the log-x chart's
+# panels are half as wide. Margins are fixed in inches so that halving the
+# panel width doesn't also squeeze the library labels.
+PANEL_WIDTH = 5.84
+LEFT_MARGIN = 1.92
+RIGHT_MARGIN = 0.24
 
 # One column, one row per metric: mean latency, then fixed-iteration
 # latency, then single-thread throughput, then multi-thread throughput.
@@ -242,29 +254,11 @@ def despine(ax, hidden=("top", "right")):
         ax.spines[side].set_visible(False)
 
 
-# Charts are saved as SVG with fonttype="none" (see plot_chart()), so this
-# family list -- not just its first entry -- ends up verbatim in the SVG's
-# font-family CSS: matplotlib writes the whole list, and its own generic
-# "sans-serif" keyword expands to a further list of real font names. That
-# matters because the SVG is displayed in the *viewer's* browser, which may
-# not have Open Sans available (blocked/failed webfont fetch, no matching
-# local install) -- with only "Open Sans" and no fallback, a failed match
-# falls through to the browser's own document default, which is commonly a
-# *serif* font, not a generic sans one.
-FONT_FALLBACK_CHAIN = [
-    "-apple-system",
-    "BlinkMacSystemFont",
-    "Helvetica",
-    "Arial",
-    "sans-serif",
-]
-
-
 def register_fonts():
     """Registers the locally-fetched Open Sans TTFs with matplotlib's font
-    manager, if present, and returns the font family list (Open Sans first,
-    if found) to assign to `rcParams["font.family"]`. Not vendored -- fetch
-    once with:
+    manager, if present, and returns the font family list (Open Sans if
+    found, DejaVu Sans otherwise) to assign to `rcParams["font.family"]`. Not
+    vendored -- fetch once with:
 
         mkdir -p fonts
         curl -sL -o fonts/OpenSans-Regular.ttf \\
@@ -272,25 +266,42 @@ def register_fonts():
         curl -sL -o fonts/OpenSans-Bold.ttf \\
             "https://fonts.gstatic.com/s/opensans/v44/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4dVJWUgsg-1y4n.ttf"
     """
-    import logging
-
     import matplotlib.font_manager as fm
-
-    # Every fallback name past the first is expected to be missing on
-    # whatever machine renders this chart -- they're for the SVG's viewer,
-    # not this process -- so the resulting "findfont: Font family ... not
-    # found" spam is noise, not something to fix.
-    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
     ttfs = list(FONTS_DIR.glob("OpenSans-*.ttf"))
     if not ttfs:
         print(
             f"({FONT_FAMILY} not found under {FONTS_DIR} -- falling back to DejaVu Sans; see register_fonts()'s docstring to fetch it)"
         )
-        return ["DejaVu Sans"] + FONT_FALLBACK_CHAIN
+        return ["DejaVu Sans"]
     for ttf in ttfs:
         fm.fontManager.addfont(str(ttf))
-    return [FONT_FAMILY] + FONT_FALLBACK_CHAIN
+    return [FONT_FAMILY]
+
+
+def setup_style():
+    """Sets matplotlib rcParams for Illustrator-editable PDF output: fonts are
+    embedded as TrueType (Type 42), so text stays editable text rather than
+    Type 3 glyph procedures or outlined paths."""
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.family"] = register_fonts()
+    plt.rcParams["pdf.fonttype"] = 42
+    plt.rcParams["ps.fonttype"] = 42
+
+
+def save_chart(fig, out_stem):
+    """Saves `fig` as `<out_stem>.pdf` (for editing in Illustrator) and
+    `<out_stem>.svg` (for the docs site), with clipping disabled on every
+    artist, so the PDF contains no clip masks (which Illustrator turns into clip
+    groups wrapping every element). Callers must keep their data within the
+    axes limits, since nothing clips it anymore."""
+    for artist in fig.findobj():
+        artist.set_clip_on(False)
+    for suffix in (".pdf", ".svg"):
+        out_path = out_stem.with_suffix(suffix)
+        fig.savefig(out_path, bbox_inches="tight")
+        print(f"\nWrote chart to {out_path}")
 
 
 # Within each library's group, the NeuroMechFly bar sits directly above the
@@ -311,11 +322,13 @@ def draw_body_bars(
     unit,
     small_unit,
     color,
+    left=0.0,
 ):
     """Draws one body's bars (one per library in `lib_names`, at the matching
     `y_positions`) on `ax`, skipping libraries with no value for `key`, and
     annotates each with its value (see `format_value`) just past its tip --
-    plain "xxx unit", no parens.
+    plain "xxx unit", no parens. Bars start at `left` (the axis' lower limit
+    on a log-x chart, where 0 isn't drawable) and end at their value.
 
     Every QuickIK bar is drawn at QUICKIK_ALPHA with its value label bold;
     every other library's bar gets OTHER_ALPHA and a plain-weight label.
@@ -334,14 +347,15 @@ def draw_body_bars(
     ys = [y for y, _, _ in present]
     values = [v for _, _, v in present]
 
-    bars = ax.barh(ys, values, height=BAR_HEIGHT, color=color, zorder=3)
+    widths = [v - left for v in values]
+    bars = ax.barh(ys, widths, left=left, height=BAR_HEIGHT, color=color, zorder=3)
     for bar, (_, lib, value) in zip(bars, present, strict=True):
         is_quickik = lib.startswith("quickik-")
         bar.set_alpha(QUICKIK_ALPHA if is_quickik else OTHER_ALPHA)
         weight = "bold" if is_quickik else "normal"
         ax.annotate(
             format_value(value, unit, small_unit),
-            (bar.get_width(), bar.get_y() + bar.get_height() / 2),
+            (value, bar.get_y() + bar.get_height() / 2),
             xytext=(4, 0),
             fontsize=TEXT_NUMBER_FONTSIZE,
             fontweight=weight,
@@ -353,8 +367,14 @@ def draw_body_bars(
     return max(values)
 
 
-def plot_chart(results_by_body):
+def plot_chart(results_by_body, log_x=False):
+    """Writes `comparison.{pdf,svg}`, or with `log_x`, `comparison-logx.{pdf,svg}`
+    (log x axis, half-width panels)."""
     try:
+        import matplotlib
+
+        # Only ever saves to a file, so no display is needed.
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from matplotlib.patches import Patch
     except ImportError:
@@ -376,25 +396,21 @@ def plot_chart(results_by_body):
     display_names = [DISPLAY_NAMES.get(n, n) for n in ordered_libs]
     group_ys = list(range(len(ordered_libs)))
 
-    plt.rcParams["font.family"] = register_fonts()
-    # SVG output, not PNG: a vector chart is a fraction of the file size and
-    # stays crisp at any zoom. fonttype="none" keeps text as real <text>
-    # elements (referencing the Open Sans family by name) instead of
-    # converting every glyph to its own vector path, which would bloat a
-    # text-heavy chart like this one past the PNG's size -- the docs site
-    # loads Open Sans itself (see zensical.toml) so the family resolves
-    # correctly in the browser.
-    plt.rcParams["svg.fonttype"] = "none"
+    setup_style()
 
-    # Width matches plot_scaling.py's chart (figsize=(8, 4)); height is
-    # taller, one row per metric instead of 2x2.
-    fig, axes = plt.subplots(4, 1, figsize=(8, 17))
+    panel_width = PANEL_WIDTH / 2 if log_x else PANEL_WIDTH
+    fig_width = LEFT_MARGIN + panel_width + RIGHT_MARGIN
+    fig, axes = plt.subplots(4, 1, figsize=(fig_width, 17))
     # Manually tuned for this 4x1 layout: top=0.94 leaves room for the
     # legend (no suptitle); hspace=0.4 keeps panel titles/labels from
-    # overlapping their neighbors; left=0.24 fits the longest library label
-    # ("Pinocchio (Python)") in this figure.
+    # overlapping their neighbors; LEFT_MARGIN fits the longest library label
+    # ("Pinocchio (Python)").
     fig.subplots_adjust(
-        hspace=0.4, wspace=0.35, left=0.24, right=0.97, top=0.94, bottom=0.045
+        hspace=0.4,
+        left=LEFT_MARGIN / fig_width,
+        right=1 - RIGHT_MARGIN / fig_width,
+        top=0.94,
+        bottom=0.045,
     )
 
     # QuickIK's 3 language variants (6 bars: NeuroMechFly + G1 each) sit last
@@ -413,6 +429,15 @@ def plot_chart(results_by_body):
             metric["scale"],
         )
 
+        values = [
+            r[key] * scale
+            for by_name in (nmf_by_name, g1_by_name)
+            for r in by_name.values()
+            if r.get(key) is not None
+        ]
+        # On a log axis, bars start at the decade below the smallest value.
+        left = 10 ** math.floor(math.log10(min(values))) if log_x and values else 0.0
+
         nmf_ys = [y + BAR_OFFSET for y in group_ys]
         g1_ys = [y - BAR_OFFSET for y in group_ys]
         widest_nmf = draw_body_bars(
@@ -425,6 +450,7 @@ def plot_chart(results_by_body):
             unit,
             small_unit,
             NEUROMECHFLY_COLOR,
+            left,
         )
         widest_g1 = draw_body_bars(
             ax,
@@ -436,6 +462,7 @@ def plot_chart(results_by_body):
             unit,
             small_unit,
             G1_COLOR,
+            left,
         )
         widest = max(widest_nmf, widest_g1)
         if widest == 0.0:
@@ -460,7 +487,11 @@ def plot_chart(results_by_body):
             label.set_fontweight("bold")
         ax.set_ylim(-0.5, len(ordered_libs) - 1 + 0.5)
         despine(ax)
-        ax.set_xlim(0, widest * XLIM_PAD)
+        if log_x:
+            ax.set_xscale("log")
+            ax.set_xlim(left, widest * LOG_XLIM_PAD)
+        else:
+            ax.set_xlim(0, widest * XLIM_PAD)
 
     legend_handles = [
         Patch(facecolor=NEUROMECHFLY_COLOR, label=LEGEND_LABELS["neuromechfly"]),
@@ -474,9 +505,8 @@ def plot_chart(results_by_body):
         frameon=False,
         fontsize=11,
     )
-    out_path = RESULTS_DIR / "comparison.svg"
-    fig.savefig(out_path, bbox_inches="tight")
-    print(f"\nWrote chart to {out_path}")
+    out_name = "comparison-logx" if log_x else "comparison"
+    save_chart(fig, RESULTS_DIR / out_name)
 
 
 if __name__ == "__main__":
@@ -487,3 +517,4 @@ if __name__ == "__main__":
         print(f"\n=== {BODY_TITLES.get(body, body)} ===")
         print_table(body_results, excluded_by_body.get(body, []))
     plot_chart(results_by_body)
+    plot_chart(results_by_body, log_x=True)

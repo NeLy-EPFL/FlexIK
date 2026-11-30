@@ -56,7 +56,7 @@ fn run_ik_from_ortho2d_obs(
     let joint_indices = trajectory.joint_indices(&tree);
     // We emulate 2D observations by dropping the Z coordinate (orthographic projection). In real
     // applications, these would come directly from a 2D pose model.
-    let view = emulate_bottom_view(&trajectory, scale);
+    let view = emulate_xy_view(&trajectory, scale);
     // Make a vector of frames, where each frame is a vector of KeypointObservations, each
     // carrying the projection it was observed in. Pixel errors are `scale` times larger than
     // position errors, so the weight is scaled down to match from_3d.
@@ -110,7 +110,7 @@ fn run_ik_from_ortho2d_obs(
 
 /// Emulates a camera below the body with its image axes along world X and Y, at `scale` pixels
 /// per unit length (`uv = scale * (x, y) + offset`), centered on the trajectory's mean position.
-fn emulate_bottom_view(trajectory: &Trajectory, scale: f32) -> CameraView {
+fn emulate_xy_view(trajectory: &Trajectory, scale: f32) -> CameraView {
     let all_positions = trajectory.positions.iter().flatten();
     let n_positions = all_positions.clone().count() as f32;
     let center = all_positions.sum::<Vector3<f32>>().xy() / n_positions;
@@ -121,7 +121,7 @@ fn emulate_bottom_view(trajectory: &Trajectory, scale: f32) -> CameraView {
         .map(|positions| positions.iter().map(|p| projection.project(p).0).collect())
         .collect();
     CameraView {
-        name: "bottom view".to_string(),
+        name: "XY view".to_string(),
         image_size: IMAGE_SIZE,
         projection,
         observed,

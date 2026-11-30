@@ -47,16 +47,18 @@ echo "== Checking prerequisites =="
 check_cmd cargo \
     "cargo/rustc not on PATH -- install a Rust toolchain (https://rustup.rs)"
 
-check_path "$REPO_ROOT/cpp/build/quickik_cpp_benchmark" \
-    "cpp/build/quickik_cpp_benchmark missing -- build with:
-      cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j"
+CPP_BENCHMARK="$REPO_ROOT/benchmark/quickik_cpp/build/quickik_cpp_benchmark"
+check_path "$CPP_BENCHMARK" \
+    "$CPP_BENCHMARK missing -- build with:
+      cmake -S benchmark/quickik_cpp -B benchmark/quickik_cpp/build -DCMAKE_BUILD_TYPE=Release
+      cmake --build benchmark/quickik_cpp/build -j"
 
 check_path "$DEVTOOLS_VENV/bin/python" \
     "devtools-pyenv/.venv missing -- run: cd devtools-pyenv && uv sync"
 check_python_import "$DEVTOOLS_VENV/bin/python" quickik \
     "quickik not installed in devtools-pyenv/.venv -- run:
       cd python && $DEVTOOLS_VENV/bin/maturin develop --release
-      (see docs/installation.md)"
+      (see docs/getting-started/installation.md)"
 
 check_path "$KDL_DIR/bench_kdl" \
     "$KDL_DIR/bench_kdl missing -- see benchmark/extern/kdl/README.md's Build section"
@@ -94,7 +96,7 @@ echo; echo "-- QuickIK (Rust) --"
 cargo run --release -p quickik-benchmark
 
 echo; echo "-- QuickIK (C++) --"
-"$REPO_ROOT/cpp/build/quickik_cpp_benchmark"
+"$CPP_BENCHMARK"
 
 echo; echo "-- QuickIK (Python) --"
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/quickik_python/bench.py"
@@ -121,11 +123,10 @@ echo; echo "-- QuickIK scaling sweep (Rust, thread count) --"
 echo; echo "== Aggregating results into charts =="
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_comparison.py"
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_scaling.py"
-# 2D (XYView) vs. 3D, QuickIK's Rust benchmark only -- see plot_2d_comparison.py's
-# own module docstring for why (2D observations are a QuickIK-only feature, and
-# Python/C++ only carry a perf sanity test for it, not a full benchmark). Its
-# input JSONs (quickik-rust-2d-xyview-neuromechfly.json, errors-neuromechfly.json)
-# are already written above by the QuickIK (Rust) run.
+# 2D (orthographic XY view) vs. 3D, QuickIK's Rust benchmark only -- see
+# plot_2d_comparison.py's docstring for why. Its input JSONs
+# (quickik-rust-2d-xyview-neuromechfly.json, errors-neuromechfly.json) are
+# written above by the QuickIK (Rust) run.
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_2d_comparison.py"
 
 echo; echo "Done. Results under benchmark/plot/results/, charts regenerated."

@@ -1,10 +1,45 @@
-//! Shared correctness/fixtures/perf helpers for the Rust benchmark binary
-//! (`src/main.rs`) and `../quickik_scaling` (which reuses `perf`'s tiling and
-//! multi-thread-throughput helpers for its own weak-scaling sweep).
+//! Helpers shared by the Rust benchmark binary (`src/main.rs`) and
+//! `../quickik_scaling` (which reuses `perf`'s tiling and multi-thread
+//! throughput helpers for its weak-scaling sweep).
 
 pub mod correctness;
 pub mod errors;
 pub mod fixtures;
+pub mod observations;
 pub mod perf;
-pub mod regression;
-pub mod twod;
+
+use std::path::PathBuf;
+
+use quickik::solver::SolverConfig;
+
+/// Weight of the DOF neutral prior, matching the Python and C++ benchmarks.
+pub const NEUTRAL_WEIGHT: f32 = 1e-3;
+
+/// The default config plus a DOF neutral prior of weight `neutral_weight`.
+/// `early_stop = false` sets both tolerances to 0, so every solve runs the full
+/// `n_iterations`.
+pub fn solver_config(neutral_weight: f32, early_stop: bool) -> SolverConfig {
+    let mut config = SolverConfig::default();
+    if !early_stop {
+        config = SolverConfig::new(config.n_iterations(), 0.0, 0.0, config.damping());
+    }
+    config
+        .add_dof_neutral_prior(neutral_weight)
+        .expect("a DOF neutral prior is always valid");
+    config
+}
+
+/// `benchmark/assets/`, holding the fixtures.
+pub fn assets_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../assets")
+}
+
+/// Writes `value` to `benchmark/plot/results/<name>.json`, for the plotting
+/// scripts under `benchmark/plot/` to pick up.
+pub fn write_results_json(name: &str, value: &serde_json::Value) {
+    let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plot/results");
+    std::fs::create_dir_all(&out_dir).expect("failed to create plot/results");
+    let out_path = out_dir.join(format!("{name}.json"));
+    std::fs::write(&out_path, serde_json::to_string_pretty(value).unwrap())
+        .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
+}

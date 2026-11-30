@@ -33,7 +33,7 @@ git clone https://github.com/NeLy-EPFL/quickik
 
 === "C++"
 
-    The C++ bindings (`cpp/`) are a [`cxx`](https://cxx.rs) bridge over the Rust core, so they also build from source and require a Rust toolchain, plus CMake and a C++17 compiler.
+    The C++ bindings (`cpp/`) are generated from the Rust API by [Diplomat](https://github.com/rust-diplomat/diplomat), so they also build from source and require a Rust toolchain, plus CMake (3.21 or newer) and a C++20 compiler.
 
     ```sh
     cmake -S quickik/cpp -B quickik/cpp/build -DCMAKE_BUILD_TYPE=Release
@@ -43,4 +43,11 @@ git clone https://github.com/NeLy-EPFL/quickik
     ./quickik/cpp/build/quickik_cpp_tests
     ```
 
-    The `cmake --build` command above already builds everything needed to run the test suite – there's nothing extra to do for that. If you're linking QuickIK into your own CMake project instead, add `cpp/include/` to your include path and link against the `quickik_cpp` and `quickik_cpp_bridge` imported targets that `cpp/CMakeLists.txt` defines; both are produced automatically by the same build (a custom target runs `cargo build -p quickik-cpp` and copies the generated header and glue code into `cpp/include/`/`cpp/lib/`).
+    To use QuickIK in your own CMake project, add the bindings' directory and link the `quickik` target, then `#include "quickik.hpp"`. Building it runs `cargo build`, which also generates the headers.
+
+    ```cmake
+    add_subdirectory(path/to/quickik/cpp quickik)
+    target_link_libraries(my_app PRIVATE quickik)
+    ```
+
+    `examples/cpp/CMakeLists.txt` is a complete example. See the [C++ API reference](../api/cpp/html/index.html) for how the bindings differ from the Rust API.

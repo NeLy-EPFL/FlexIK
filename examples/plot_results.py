@@ -11,20 +11,22 @@ dependencies declared above, or install them yourself and use `python`):
 
     uv run examples/plot_results.py                   # every */output/*.json
     uv run examples/plot_results.py <file.json> ...   # specific files
+    uv run examples/plot_results.py --pdf-frame 0 ... # also save frame 0 as PDF
 
-For each file, this writes a video (`.mp4`) and a still of its first frame
-(`_frame0.png`) next to it: the recorded keypoints and the fitted skeleton in
-3D, plus each camera's view for the 2D examples. The 2D examples also show the
-fit from 3D observations (`from_3d`, which must be run first) for reference.
-Recordings faster than 33 fps are slowed down.
+For each file, this writes a video (`.mp4`) next to it: the recorded keypoints
+and the fitted skeleton in 3D, plus each camera's view for the 2D examples. The
+2D examples also show the fit from 3D observations (`from_3d`, which must be run
+first) for reference. Recordings faster than 33 fps are slowed down. With
+`--pdf-frame n`, this also saves the n-th frame as a PDF (`_frame<n>.pdf`), e.g.
+for making figures.
 
 If the same example and body were run in several languages, this also prints
 the largest difference between their fitted DOF values.
 """
 
+import argparse
 import itertools
 import json
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -39,6 +41,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
 MAX_VIDEO_FPS = 33
+VIDEO_DPI = 200
 FIT_COLOR = "#4051b5"
 FIT_WIDTH = plt.rcParams["lines.linewidth"]
 LABEL_PAD = 3 * plt.rcParams["axes.labelpad"]
@@ -56,7 +59,7 @@ def project(points, projection):
     return focal * p[..., :2] / p[..., 2:] + [projection["cx"], projection["cy"]]
 
 
-def plot(path):
+def plot(path, pdf_frame=None):
     data = json.loads(path.read_text())
     recorded = np.array(data["observations"]["positions"])  # (n_frames, n_tracked, 3)
     fit = np.array(data["fit"]["keypoint_positions"])  # (n_frames, n_joints, 3)
@@ -152,11 +155,15 @@ def plot(path):
     speed = min(1.0, MAX_VIDEO_FPS / data["fps"])
     anim = animation.FuncAnimation(fig, draw, frames=len(recorded))
     video_path = path.with_suffix(".mp4")
-    anim.save(video_path, writer=animation.FFMpegWriter(fps=data["fps"] * speed))
-    draw(0)
-    fig.savefig(path.with_name(f"{path.stem}_frame0.png"))
-    plt.close(fig)
+    writer = animation.FFMpegWriter(fps=data["fps"] * speed)
+    anim.save(video_path, writer=writer, dpi=VIDEO_DPI)
     print(f"Saved {video_path}")
+    if pdf_frame is not None:
+        draw(pdf_frame)
+        pdf_path = path.with_name(f"{path.stem}_frame{pdf_frame}.pdf")
+        fig.savefig(pdf_path)
+        print(f"Saved {pdf_path}")
+    plt.close(fig)
 
 
 def check_parity(paths):
@@ -174,10 +181,15 @@ def check_parity(paths):
 
 
 def main():
-    paths = [Path(p) for p in sys.argv[1:]]
-    paths = paths or sorted(EXAMPLES_DIR.glob("*/output/*.json"))
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("paths", nargs="*", type=Path, help="default: */output/*.json")
+    parser.add_argument(
+        "--pdf-frame", type=int, metavar="N", help="also save frame N as a PDF"
+    )
+    args = parser.parse_args()
+    paths = args.paths or sorted(EXAMPLES_DIR.glob("*/output/*.json"))
     for path in paths:
-        plot(path)
+        plot(path, args.pdf_frame)
     check_parity(paths)
 
 

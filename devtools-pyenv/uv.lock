@@ -830,7 +830,11 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "numpy" }]
+requires-dist = [
+    { name = "numpy" },
+    { name = "torch", marker = "extra == 'torch'" },
+]
+provides-extras = ["torch"]
 
 [[package]]
 name = "ruff"

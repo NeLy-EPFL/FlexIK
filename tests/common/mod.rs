@@ -97,11 +97,6 @@ pub fn keypoint_positions(state: &State) -> Vec<Vector3<f32>> {
     workspace.keypoint_positions().to_vec()
 }
 
-/// Benchmark fixtures (`fixtures.json`, `fixtures_g1.json`).
-pub fn assets_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmark/assets")
-}
-
 /// Path to an example body's `body_plan.json`, e.g. `"neuromechfly"`.
 pub fn body_plan_path(body: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("examples/assets/{body}/body_plan.json"))

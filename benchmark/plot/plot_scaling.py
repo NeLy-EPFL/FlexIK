@@ -25,7 +25,7 @@ Usage (with devtools-pyenv/'s shared venv active):
 import json
 from pathlib import Path
 
-from plot_comparison import register_fonts
+from plot_comparison import save_chart, setup_style
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 COLOR = "#4051b5"
@@ -72,6 +72,10 @@ def plot_chart(points):
     if not points:
         return
     try:
+        import matplotlib
+
+        # Only ever saves to a file, so no display is needed.
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
         print(
@@ -79,11 +83,7 @@ def plot_chart(points):
         )
         return
 
-    plt.rcParams["font.family"] = register_fonts()
-    # SVG, not PNG -- smaller file size, crisp at any zoom; fonttype="none"
-    # keeps text as real <text> elements (see plot_comparison.py's own
-    # savefig comment for why).
-    plt.rcParams["svg.fonttype"] = "none"
+    setup_style()
 
     n_threads = [p["n_threads"] for p in points]
     baseline = next(p["throughput_fps"] for p in points if p["n_threads"] == 1)
@@ -116,9 +116,7 @@ def plot_chart(points):
     despine(ax)
 
     fig.tight_layout()
-    out_path = RESULTS_DIR / "scaling.svg"
-    fig.savefig(out_path, bbox_inches="tight")
-    print(f"\nWrote chart to {out_path}")
+    save_chart(fig, RESULTS_DIR / "scaling")
 
 
 if __name__ == "__main__":

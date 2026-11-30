@@ -176,10 +176,11 @@ docs/_build/
 target/
 
 # generated benchmark results (regenerate via benchmark/plot/plot_comparison.py /
-# plot_scaling.py) -- except the *.svg charts themselves, which are committed
-# so the docs site has working images even without a local benchmark run
-# (e.g. in CI, which doesn't run the actual cross-library benchmarks)
+# plot_scaling.py) -- except the charts themselves, which are committed so
+# they're available without a local benchmark run: *.pdf for editing, *.svg for
+# the docs site (CI doesn't run the actual cross-library benchmarks)
 benchmark/plot/results/*
+!benchmark/plot/results/*.pdf
 !benchmark/plot/results/*.svg
 
 # raw third-party inputs fetched by benchmark/preprocessing/ -- see its
@@ -206,7 +207,6 @@ benchmark/extern/kdl/kdl_leg_fk_test
 benchmark/extern/rbdl/bench_rbdl
 benchmark/extern/rbdl/leg_poc
 benchmark/extern/pinocchio/bench_pinocchio_cpp
-benchmark/quickik_cpp/bench_cpp
 
 # Jupyter Notebook
 .ipynb_checkpoints

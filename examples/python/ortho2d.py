@@ -55,7 +55,7 @@ def run_ik_from_ortho2d_obs(
     # We emulate 2D observations by dropping the Z coordinate (orthographic
     # projection). In real applications, these would come directly from a 2D pose
     # model.
-    view = emulate_bottom_view(trajectory, scale)
+    view = emulate_xy_view(trajectory, scale)
     # Make a list of frames, where each frame is a list of KeypointObservations,
     # each carrying the projection it was observed in. Pixel errors are `scale`
     # times larger than position errors, so the weight is scaled down to match from_3d.
@@ -97,7 +97,7 @@ def run_ik_from_ortho2d_obs(
 # ===== Main and helper functions below (unrelated to core QuickIK logic) =====
 
 
-def emulate_bottom_view(trajectory, scale):
+def emulate_xy_view(trajectory, scale):
     """Emulates a camera below the body with its image axes along world X and Y,
     at `scale` pixels per unit length (`uv = scale * (x, y) + offset`), centered on
     the trajectory's mean position."""
@@ -107,7 +107,7 @@ def emulate_bottom_view(trajectory, scale):
     observed = np.array(
         [[projection.project(p)[0] for p in frame] for frame in trajectory.positions]
     )
-    return CameraView("bottom view", IMAGE_SIZE, projection, observed)
+    return CameraView("XY view", IMAGE_SIZE, projection, observed)
 
 
 def neutral_pose_on_ground(tree):

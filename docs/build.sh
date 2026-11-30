@@ -28,27 +28,9 @@ cp -r target/doc/. docs/api/rust/
 uv sync --reinstall-package quickik --project devtools-pyenv
 
 # --- C++ API reference (Doxygen) ---
+# Building the cpp crate (re)generates the headers Doxygen reads.
 cargo build -p quickik-cpp
-rm -rf docs/api/cpp-staging docs/api/cpp
-mkdir -p docs/api/cpp-staging
-cp docs/doxygen/rust_stub.h docs/api/cpp-staging/
-python3 -c '
-import re, pathlib
-src = pathlib.Path("cpp/include/quickik.h").read_text()
-# cxx emits Rust doc comments as plain "//" C++ comments; promote them to
-# "///" so Doxygen (which only treats /** */, ///, and //! as doc comments)
-# picks them up.
-src = re.sub(r"^(\s*)// ", r"\1/// ", src, flags=re.MULTILINE)
-# cxx names each include guard "CXXBRIDGE1_..._quickik$Name" -- the "$" desyncs
-# Doxygen'"'"'s preprocessor across successive guards, silently dropping every
-# quickik:: type after the first. The guards are meaningless for docs anyway.
-src = re.sub(r"^\s*#(ifndef|define|endif)\b.*CXXBRIDGE1_.*$\n?", "", src, flags=re.MULTILINE)
-# Keep only the quickik-facing declarations; rust_stub.h stands in for the
-# runtime-support preamble (rust::Box/Slice/Str/Vec/Opaque/Error) that comes
-# before it in the real generated header.
-src = src[src.index("namespace quickik {"):]
-pathlib.Path("docs/api/cpp-staging/quickik.h").write_text(src)
-'
+rm -rf docs/api/cpp
 doxygen docs/doxygen/Doxyfile
 
 # --- Benchmark charts ---

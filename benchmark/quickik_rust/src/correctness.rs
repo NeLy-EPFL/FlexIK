@@ -1,285 +1,147 @@
-//! Correctness cross-check against flygym.ik, using quickik's Rust API only.
+//! Correctness checks: exactly reachable synthetic targets, and real mocap
+//! frames cross-checked against flygym.ik where the fixtures carry its
+//! reconstruction. Fit quality is always measured in 3D, even when the solver
+//! only sees 2D projections of the targets.
 
 use std::sync::Arc;
 
 use nalgebra::Vector3;
 use quickik::body_plan::KinematicTree;
-use quickik::observation::{KeypointObservation, Projection};
-use quickik::sequential_solver::SequenceSolver;
-use quickik::solver::Solver;
+use quickik::sequential_solver::SequentialSolver;
+use quickik::solver::SingleFrameSolver;
 use quickik::state::State;
 
 use crate::fixtures::{Fixtures, RealFrame, SyntheticFrame};
+use crate::observations::ObservationMode;
+use crate::{NEUTRAL_WEIGHT, solver_config};
 
-/// `target_ego` covers every joint but the free-floating root (which has no
-/// mocap keypoint of its own): prepend `Missing` for it.
-pub(crate) fn build_observations(target_ego: &[[f32; 3]]) -> Vec<KeypointObservation> {
-    let mut obs = Vec::with_capacity(target_ego.len() + 1);
-    obs.push(KeypointObservation::Missing);
-    obs.extend(
-        target_ego
-            .iter()
-            .map(|&[x, y, z]| KeypointObservation::Position3D {
-                obs_pos: Vector3::new(x, y, z),
-                weight: 1.0,
-            }),
-    );
-    obs
-}
-
-fn residual_stats(a: &[Vector3<f32>], b: &[[f32; 3]]) -> (f32, f32) {
-    // a has one entry per joint (root included); b covers only leg joints
-    // (root excluded), so compare a[1..] against b.
-    let dists: Vec<f32> = a[1..]
+/// Per-frame RMS and max 3D distance between solved keypoints `solved` (one
+/// per joint, root included) and `target` (root excluded).
+pub(crate) fn residual_stats(solved: &[Vector3<f32>], target: &[[f32; 3]]) -> (f32, f32) {
+    let dists: Vec<f32> = solved[1..]
         .iter()
-        .zip(b)
-        .map(|(p, &[x, y, z])| (p - Vector3::new(x, y, z)).norm())
+        .zip(target)
+        .map(|(p, &t)| (p - Vector3::from(t)).norm())
         .collect();
     let rms = (dists.iter().map(|d| d * d).sum::<f32>() / dists.len() as f32).sqrt();
-    let max = dists.iter().cloned().fold(0.0f32, f32::max);
+    let max = dists.iter().copied().fold(0.0, f32::max);
     (rms, max)
 }
 
+/// Largest absolute angle difference in degrees, modulo 2 pi.
 fn angle_error_deg(solved: &[f32], ground_truth: &[f32]) -> f32 {
+    use std::f32::consts::PI;
     solved
         .iter()
         .zip(ground_truth)
-        .map(|(&s, &g)| {
-            let d = s - g;
-            let wrapped = (d + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI)
-                - std::f32::consts::PI;
-            wrapped.abs().to_degrees()
-        })
-        .fold(0.0f32, f32::max)
+        .map(|(&s, &g)| ((s - g + PI).rem_euclid(2.0 * PI) - PI).abs().to_degrees())
+        .fold(0.0, f32::max)
 }
 
-/// Bug-hunt test: feed keypoint targets that are *exactly* reachable (they
-/// were generated from this same model's own forward kinematics, driven by
-/// real recorded ground-truth joint angles, see
-/// `scripts/generate_fixtures.py`) and check that `Solver` both converges to
-/// near-zero residual and recovers the known angles.
-pub fn run_synthetic_frame_tests(tree: &Arc<KinematicTree>, frames: &[SyntheticFrame]) {
-    println!("== Synthetic exact-fit frames (bug hunt) ==");
+/// Bug hunt: targets that are *exactly* reachable (generated from this same
+/// model's forward kinematics, driven by recorded ground-truth joint angles),
+/// so the solver should converge to near-zero residual and, without the
+/// neutral prior, recover the known angles.
+fn run_synthetic_frames(
+    tree: &Arc<KinematicTree>,
+    frames: &[SyntheticFrame],
+    mode: &ObservationMode,
+) -> quickik::Result<()> {
     println!(
-        "{:>6} {:>16} {:>16} {:>18} {:>18}",
+        "== Synthetic exact-fit frames (bug hunt), {} ==",
+        mode.label()
+    );
+    println!(
+        "{:>6} {:>16} {:>16} {:>18} {:>20}",
         "frame", "kpt rms", "kpt max", "angle err deg", "angle err deg (w=0)"
     );
-
-    let mut default_solver = Solver::new(tree, Projection::new_3d(), 10, 1e-3, 1e-3, 1e-3, 1e-6);
-    let mut zero_reg_solver = Solver::new(tree, Projection::new_3d(), 10, 0.0, 1e-3, 1e-3, 1e-6);
+    let mut default_solver = SingleFrameSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true))?;
+    let mut zero_reg_solver = SingleFrameSolver::new(tree, &solver_config(0.0, true))?;
 
     for (i, frame) in frames.iter().enumerate() {
-        let obs = build_observations(&frame.target_ego);
+        let observations = mode.observations(&frame.target_ego);
         let ground_truth = frame.ground_truth_dof_angles_flat();
 
         let mut state = State::neutral_pose(tree.clone());
-        let result = default_solver.solve(&mut state, &obs, false, true);
+        let result = default_solver.solve(&mut state, &observations, false, true)?;
         let (rms, max) = residual_stats(&result.keypoint_pos.unwrap(), &frame.target_ego);
         let angle_err = angle_error_deg(&result.state.dof_values, &ground_truth);
 
-        let mut state0 = State::neutral_pose(tree.clone());
-        let result0 = zero_reg_solver.solve(&mut state0, &obs, false, false);
-        let angle_err0 = angle_error_deg(&result0.state.dof_values, &ground_truth);
+        let mut state = State::neutral_pose(tree.clone());
+        let result = zero_reg_solver.solve(&mut state, &observations, false, false)?;
+        let angle_err0 = angle_error_deg(&result.state.dof_values, &ground_truth);
 
-        println!(
-            "{:>6} {rms:>16.6} {max:>16.6} {angle_err:>18.4} {angle_err0:>18.6}",
-            i
-        );
+        println!("{i:>6} {rms:>16.6} {max:>16.6} {angle_err:>18.4} {angle_err0:>20.6}");
     }
     println!(
         "(kpt rms/max: 3D distance to target, model units. angle err: max abs error over all \
-         {} DOFs, degrees, mod 2*pi. \"w=0\" = weight=0, isolating solver/FK \
+         {} DOFs, degrees, mod 2*pi. \"w=0\" = no neutral prior, isolating solver/FK \
          correctness from the intentional regularization bias.)\n",
-        tree.state_dim()
+        tree.n_dofs()
     );
+    Ok(())
 }
 
-/// Real-data cross-solver test: feed real (noisy) mocap keypoints, warm
-/// started frame-to-frame like real usage, and check quickik's fit quality.
-/// When `frames` also carries a reference solver's reconstruction (currently
-/// only NeuroMechFly/flygym.ik, via `RealFrame::flygym_ik_reconstructed_ego`),
-/// also compares quickik's reconstructed keypoints against it.
-pub fn run_real_frame_tests(tree: &Arc<KinematicTree>, frames: &[RealFrame]) {
-    println!("== Real mocap frames (cross-solver vs. flygym.ik) ==");
-
-    let mut sequence_solver: SequenceSolver =
-        SequenceSolver::new(tree, Projection::new_3d(), 10, 1e-3, 1e-3, 1e-3, 1e-6);
-
-    let mut quickik_rms_all = Vec::new();
-    let mut quickik_max_all = Vec::new();
-    let mut cross_rms_all = Vec::new();
-    let mut cross_max_all = Vec::new();
-
-    for frame in frames {
-        let obs = build_observations(&frame.target_ego);
-        let result = sequence_solver
-            .solve(std::slice::from_ref(&obs), false, true)
-            .pop()
-            .unwrap();
-        let keypoint_pos = result.keypoint_pos.unwrap();
-
-        let (rms, max) = residual_stats(&keypoint_pos, &frame.target_ego);
-        quickik_rms_all.push(rms);
-        quickik_max_all.push(max);
-
-        if let Some(flygym_ik_reconstructed_ego) = &frame.flygym_ik_reconstructed_ego {
-            let (cross_rms, cross_max) = residual_stats(&keypoint_pos, flygym_ik_reconstructed_ego);
-            cross_rms_all.push(cross_rms);
-            cross_max_all.push(cross_max);
-        }
-    }
-
-    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
-    let rms_of = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
-    let max_of = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max);
-
-    println!("over {} frames:", frames.len());
-    println!(
-        "  quickik fit residual to target:      rms={:.5}  mean={:.5}  max={:.5}",
-        rms_of(&quickik_rms_all),
-        mean(&quickik_rms_all),
-        max_of(&quickik_max_all)
-    );
-    if cross_rms_all.is_empty() {
-        println!("  cross-solver agreement: no reference reconstruction in fixtures, skipped\n");
-    } else {
-        println!(
-            "  cross-solver agreement (vs flygym.ik): rms={:.5}  mean={:.5}  max={:.5}\n",
-            rms_of(&cross_rms_all),
-            mean(&cross_rms_all),
-            max_of(&cross_max_all)
-        );
-    }
-}
-
-pub fn run_all(tree: &Arc<KinematicTree>, fixtures: &Fixtures) {
-    run_synthetic_frame_tests(tree, &fixtures.synthetic_frames);
-    run_real_frame_tests(tree, &fixtures.real_frames);
-}
-
-/// Same bug-hunt check as [`run_synthetic_frame_tests`], but the solver only
-/// ever sees `to_2d`'s projection of each frame's exactly-reachable target.
-/// Fit quality is still measured in 3D (the distance between the solved
-/// pose's FK output and the *original* 3D target), since that's the
-/// physical quantity that matters, even though the solver never saw it.
-pub fn run_synthetic_frame_tests_2d(
-    tree: &Arc<KinematicTree>,
-    frames: &[SyntheticFrame],
-    projection: Projection,
-    label: &str,
-    to_2d: impl Fn(&[[f32; 3]]) -> Vec<KeypointObservation>,
-) {
-    println!("== Synthetic exact-fit frames (bug hunt), 2D via {label} ==");
-    println!(
-        "{:>6} {:>16} {:>16} {:>18} {:>18}",
-        "frame", "kpt rms", "kpt max", "angle err deg", "angle err deg (w=0)"
-    );
-
-    let mut default_solver = Solver::new(tree, projection, 10, 1e-3, 1e-3, 1e-3, 1e-6);
-    let mut zero_reg_solver = Solver::new(tree, projection, 10, 0.0, 1e-3, 1e-3, 1e-6);
-
-    for (i, frame) in frames.iter().enumerate() {
-        let obs = to_2d(&frame.target_ego);
-        let ground_truth = frame.ground_truth_dof_angles_flat();
-
-        let mut state = State::neutral_pose(tree.clone());
-        let result = default_solver.solve(&mut state, &obs, false, true);
-        let (rms, max) = residual_stats(&result.keypoint_pos.unwrap(), &frame.target_ego);
-        let angle_err = angle_error_deg(&result.state.dof_values, &ground_truth);
-
-        let mut state0 = State::neutral_pose(tree.clone());
-        let result0 = zero_reg_solver.solve(&mut state0, &obs, false, false);
-        let angle_err0 = angle_error_deg(&result0.state.dof_values, &ground_truth);
-
-        println!(
-            "{:>6} {rms:>16.6} {max:>16.6} {angle_err:>18.4} {angle_err0:>18.6}",
-            i
-        );
-    }
-    println!(
-        "(kpt rms/max: 3D distance between solved FK output and the *original 3D* target; \
-         the solver itself never sees 3D, only its {label} projection. angle err: max abs \
-         error over all {} DOFs, degrees, mod 2*pi. \"w=0\" = weight=0.)\n",
-        tree.state_dim()
-    );
-}
-
-/// Same real-data check as [`run_real_frame_tests`], but the solver only ever
-/// sees `to_2d`'s projection of each frame's target.
-pub fn run_real_frame_tests_2d(
+/// Real (noisy) mocap frames, warm-started frame to frame like real usage.
+/// Reports quickik's fit residual and, where the fixtures carry flygym.ik's
+/// reconstruction, the distance to it.
+fn run_real_frames(
     tree: &Arc<KinematicTree>,
     frames: &[RealFrame],
-    projection: Projection,
-    label: &str,
-    to_2d: impl Fn(&[[f32; 3]]) -> Vec<KeypointObservation>,
-) {
-    println!("== Real mocap frames (cross-solver vs. flygym.ik), 2D via {label} ==");
+    mode: &ObservationMode,
+) -> quickik::Result<()> {
+    println!(
+        "== Real mocap frames (cross-solver vs. flygym.ik), {} ==",
+        mode.label()
+    );
+    let sequence = mode.sequence(frames.iter().map(|f| f.target_ego.as_slice()));
+    let mut solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
+    let results = solver.solve(&sequence, false, true)?;
 
-    let mut sequence_solver: SequenceSolver =
-        SequenceSolver::new(tree, projection, 10, 1e-3, 1e-3, 1e-3, 1e-6);
-
-    let mut quickik_rms_all = Vec::new();
-    let mut quickik_max_all = Vec::new();
-    let mut cross_rms_all = Vec::new();
-    let mut cross_max_all = Vec::new();
-
-    for frame in frames {
-        let obs = to_2d(&frame.target_ego);
-        let result = sequence_solver
-            .solve(std::slice::from_ref(&obs), false, true)
-            .pop()
-            .unwrap();
-        let keypoint_pos = result.keypoint_pos.unwrap();
-
-        let (rms, max) = residual_stats(&keypoint_pos, &frame.target_ego);
-        quickik_rms_all.push(rms);
-        quickik_max_all.push(max);
-
-        if let Some(flygym_ik_reconstructed_ego) = &frame.flygym_ik_reconstructed_ego {
-            let (cross_rms, cross_max) = residual_stats(&keypoint_pos, flygym_ik_reconstructed_ego);
-            cross_rms_all.push(cross_rms);
-            cross_max_all.push(cross_max);
+    let mut fit_rms = Vec::new();
+    let mut fit_max = Vec::new();
+    let mut cross_rms = Vec::new();
+    let mut cross_max = Vec::new();
+    for (result, frame) in results.iter().zip(frames) {
+        let keypoint_pos = result.keypoint_pos.as_ref().unwrap();
+        let (rms, max) = residual_stats(keypoint_pos, &frame.target_ego);
+        fit_rms.push(rms);
+        fit_max.push(max);
+        if let Some(reference) = &frame.flygym_ik_reconstructed_ego {
+            let (rms, max) = residual_stats(keypoint_pos, reference);
+            cross_rms.push(rms);
+            cross_max.push(max);
         }
     }
 
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
     let rms_of = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
-    let max_of = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max);
-
+    let max_of = |v: &[f32]| v.iter().copied().fold(0.0, f32::max);
     println!("over {} frames:", frames.len());
     println!(
-        "  quickik fit residual to target:      rms={:.5}  mean={:.5}  max={:.5}",
-        rms_of(&quickik_rms_all),
-        mean(&quickik_rms_all),
-        max_of(&quickik_max_all)
+        "  quickik fit residual to target:        rms={:.5}  mean={:.5}  max={:.5}",
+        rms_of(&fit_rms),
+        mean(&fit_rms),
+        max_of(&fit_max)
     );
-    if cross_rms_all.is_empty() {
-        println!("  cross-solver agreement: no reference reconstruction in fixtures, skipped\n");
+    if cross_rms.is_empty() {
+        println!("  cross-solver agreement (vs flygym.ik): n/a (no reference in fixtures)\n");
     } else {
         println!(
             "  cross-solver agreement (vs flygym.ik): rms={:.5}  mean={:.5}  max={:.5}\n",
-            rms_of(&cross_rms_all),
-            mean(&cross_rms_all),
-            max_of(&cross_max_all)
+            rms_of(&cross_rms),
+            mean(&cross_rms),
+            max_of(&cross_max)
         );
     }
+    Ok(())
 }
 
-/// Runs the 2D-observation correctness suite via ortho-XY projection, on the same
-/// fixtures used by [`run_all`].
-pub fn run_all_2d(tree: &Arc<KinematicTree>, fixtures: &Fixtures) {
-    run_synthetic_frame_tests_2d(
-        tree,
-        &fixtures.synthetic_frames,
-        Projection::new_ortho_xy(),
-        "ortho-XY projection",
-        crate::twod::observations_2d_xyview,
-    );
-    run_real_frame_tests_2d(
-        tree,
-        &fixtures.real_frames,
-        Projection::new_ortho_xy(),
-        "ortho-XY projection",
-        crate::twod::observations_2d_xyview,
-    );
+pub fn run(
+    tree: &Arc<KinematicTree>,
+    fixtures: &Fixtures,
+    mode: &ObservationMode,
+) -> quickik::Result<()> {
+    run_synthetic_frames(tree, &fixtures.synthetic_frames, mode)?;
+    run_real_frames(tree, &fixtures.real_frames, mode)
 }
