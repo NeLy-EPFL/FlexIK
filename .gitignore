@@ -180,7 +180,7 @@ target/
 # they're available without a local benchmark run: *.pdf for editing, *.svg for
 # the docs site (CI doesn't run the actual cross-library benchmarks)
 benchmark/plot/results/*
-!benchmark/plot/results/*.pdf
+# !benchmark/plot/results/*.pdf
 !benchmark/plot/results/*.svg
 
 # raw third-party inputs fetched by benchmark/preprocessing/ -- see its
@@ -348,11 +348,11 @@ tags
 
 ### VisualStudioCode ###
 .vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-!.vscode/*.code-snippets
+# !.vscode/settings.json
+# !.vscode/tasks.json
+# !.vscode/launch.json
+# !.vscode/extensions.json
+# !.vscode/*.code-snippets
 
 # Local History for Visual Studio Code
 .history/
