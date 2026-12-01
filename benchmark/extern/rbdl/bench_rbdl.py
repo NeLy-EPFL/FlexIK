@@ -48,7 +48,11 @@ BODIES = [
         "body_plan": "../../examples/assets/neuromechfly/body_plan.json",
         "fixtures": "fixtures.json",
     },
-    {"name": "g1", "body_plan": "../../examples/assets/g1/body_plan.json", "fixtures": "fixtures_g1.json"},
+    {
+        "name": "g1",
+        "body_plan": "../../examples/assets/g1/body_plan.json",
+        "fixtures": "fixtures_g1.json",
+    },
 ]
 
 # The Cython wrapper is built (via RBDL's own CMake, RBDL_BUILD_PYTHON_WRAPPER=ON)

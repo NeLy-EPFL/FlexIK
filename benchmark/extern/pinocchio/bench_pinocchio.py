@@ -48,7 +48,11 @@ BODIES = [
         "body_plan": "../../examples/assets/neuromechfly/body_plan.json",
         "fixtures": "fixtures.json",
     },
-    {"name": "g1", "body_plan": "../../examples/assets/g1/body_plan.json", "fixtures": "fixtures_g1.json"},
+    {
+        "name": "g1",
+        "body_plan": "../../examples/assets/g1/body_plan.json",
+        "fixtures": "fixtures_g1.json",
+    },
 ]
 
 # Gauss-Newton/LM config, matching FlexIK's SolverConfig::default() exactly
