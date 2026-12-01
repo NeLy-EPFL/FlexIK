@@ -76,8 +76,7 @@ pub struct Joint {
     /// Offset of the joint from its parent (i.e. length of the body segment
     /// connecting the parent to this joint).
     pub offset_pos: Vector3<f32>,
-    /// Offset rotation of the joint from its parent (i.e. "curvature" of the
-    /// body segment connecting the parent to this joint).
+    /// Offset rotation of the joint from its parent.
     pub offset_quat: UnitQuaternion<f32>,
     /// DOFs at this joint, applied in order (3D transformations don't
     /// commute). Can be empty.

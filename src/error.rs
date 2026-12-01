@@ -5,7 +5,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Reading a file (e.g. a body plan) failed.
-    #[error("I/O error: {0}")]
+    #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
     /// A body plan's JSON couldn't be parsed.
     #[error("JSON error: {0}")]

@@ -330,7 +330,7 @@ impl SolverCore {
                 ObservedPosition::Position3D(obs_pos) => {
                     let residual = obs_pos - keypoint_pos;
                     let (jtj, jtr) = (&mut self.jtj, &mut self.jtr);
-                    accumulate(jacobian_3d, &residual, weight, state_indices, jtj, jtr);
+                    accumulate_observation(jacobian_3d, &residual, weight, state_indices, jtj, jtr);
                 }
                 ObservedPosition::Position2D(obs_pos, projection) => {
                     let (pos_2d, d_pos2d_d_pos3d) = projection.project(&keypoint_pos);
@@ -340,7 +340,7 @@ impl SolverCore {
                     }
                     let residual = obs_pos - pos_2d;
                     let (jtj, jtr) = (&mut self.jtj, &mut self.jtr);
-                    accumulate(jacobian_2d, &residual, weight, state_indices, jtj, jtr);
+                    accumulate_observation(jacobian_2d, &residual, weight, state_indices, jtj, jtr);
                 }
             }
         }
@@ -432,7 +432,7 @@ impl SolverCore {
 /// the normal equations. `columns` is the observation's compact Jacobian, one
 /// column per (ascending) state index in `state_indices`.
 #[inline]
-fn accumulate<const R: usize>(
+fn accumulate_observation<const R: usize>(
     columns: &[SVector<f32, R>],
     residual: &SVector<f32, R>,
     weight: f32,
@@ -442,14 +442,14 @@ fn accumulate<const R: usize>(
 ) {
     let dim = jtj.nrows();
     let jtj = jtj.as_mut_slice();
-    for (b, (column_b, &gb)) in columns.iter().zip(state_indices).enumerate() {
-        let weighted_b = column_b * weight;
-        jtr[gb] += weighted_b.dot(residual);
-        // Column `gb` of the column-major `jtj`, rows `ga >= gb` since the
+    for (i, (deriv_col, &col)) in columns.iter().zip(state_indices).enumerate() {
+        let weighted_deriv_col = deriv_col * weight;
+        jtr[col] += weighted_deriv_col.dot(residual);
+        // Column `col` of the column-major `jtj`, rows `row >= col` since the
         // state indices are ascending.
-        let jtj_column = &mut jtj[gb * dim..(gb + 1) * dim];
-        for (column_a, &ga) in columns[b..].iter().zip(&state_indices[b..]) {
-            jtj_column[ga] += weighted_b.dot(column_a);
+        let jtj_col = &mut jtj[col * dim..(col + 1) * dim];
+        for (deriv_row, &row) in columns[i..].iter().zip(&state_indices[i..]) {
+            jtj_col[row] += weighted_deriv_col.dot(deriv_row);
         }
     }
 }
