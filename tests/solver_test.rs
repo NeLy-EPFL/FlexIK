@@ -2,13 +2,15 @@ mod common;
 
 use std::sync::Arc;
 
-use flexik::body_plan::KinematicTree;
+use flexik::body_plan::{Dof, DofType, KinematicTree};
 use flexik::observation::{KeypointObservation, PinholeCamera, Projection};
 use flexik::solver::{SingleFrameSolver, SolverConfig};
 use flexik::state::State;
 use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector2, Vector3};
 
-use common::{branching_tree, keypoint_positions, max_abs_diff, observations_3d, some_pose};
+use common::{
+    branching_tree, hinge, joint, keypoint_positions, max_abs_diff, observations_3d, some_pose,
+};
 
 /// No early stopping, no priors.
 fn exact_config() -> SolverConfig {
@@ -266,5 +268,43 @@ fn rejects_invalid_configs_and_inputs() {
         solver
             .solve(&mut equal_tree_state, &[], false, false)
             .is_ok()
+    );
+}
+
+#[test]
+fn dof_at_limit_converges_to_constrained_optimum() {
+    // A fixed-base arm in the xy plane: `root` -> `joint1` -> `joint2` -> `tip`,
+    // with unit-length links along x. Both hinges rotate about z, and `joint2`
+    // is limited to `[-0.5, 0.5]`.
+    let z = Vector3::z();
+    let limited = Dof::new(DofType::Hinge, z, 0.0, Some([-0.5, 0.5]), 1.0);
+    let joints = vec![
+        joint("root", None, [0.0; 3], vec![]),
+        joint("joint1", Some(0), [1.0, 0.0, 0.0], vec![hinge(z)]),
+        joint("joint2", Some(1), [1.0, 0.0, 0.0], vec![limited]),
+        joint("tip", Some(2), [1.0, 0.0, 0.0], vec![]),
+    ];
+    let arm = Arc::new(KinematicTree::new(joints, true).unwrap());
+
+    // Observe only the tip, placed where the pose `(joint1, joint2) = (0.3, 1.2)`
+    // puts it. Seen from `joint1`, the tip of pose `(a1, a2)` lies in direction
+    // `a1 + a2 / 2`, so the target lies in direction 0.9. With `joint2` held at
+    // 0.5, the tip gets closest by pointing the same way: `joint1 = 0.65`.
+    let mut target = State::neutral_pose(Arc::clone(&arm));
+    target.dof_values = vec![0.3, 1.2];
+    let tip_pos = keypoint_positions(&target)[3];
+    let observations = [KeypointObservation::position_3d(3, tip_pos, 1.0)];
+
+    let mut state = State::neutral_pose(Arc::clone(&arm));
+    let mut solver = SingleFrameSolver::new(&arm, &exact_config()).unwrap();
+    solver
+        .solve(&mut state, &observations, false, false)
+        .unwrap();
+
+    assert_eq!(state.dof_values[1], 0.5);
+    assert!(
+        (state.dof_values[0] - 0.65).abs() < 1e-4,
+        "{}",
+        state.dof_values[0]
     );
 }

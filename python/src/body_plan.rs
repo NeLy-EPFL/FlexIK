@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use nalgebra::{UnitQuaternion, Vector3};
-use numpy::{AllowTypeChange, PyArray1, PyArrayLike1};
+use numpy::ndarray::Array2;
+use numpy::{AllowTypeChange, IntoPyArray, PyArray1, PyArray2, PyArrayLike1};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 
@@ -308,6 +309,23 @@ impl KinematicTree {
     #[getter]
     fn joint_dof_start_indices(&self) -> Vec<usize> {
         self.inner.joint_dof_start_indices().to_vec()
+    }
+
+    /// Every DOF's limits as `(n_dofs, 2)` rows of `(min, max)`, in
+    /// `State.dof_values` order, with `-inf`/`inf` for unbounded DOFs.
+    #[getter]
+    fn dof_limits<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f32>> {
+        let unbounded = [f32::NEG_INFINITY, f32::INFINITY];
+        let dofs = self.inner.joints().iter().flat_map(|joint| &joint.dofs);
+        let limits: Vec<[f32; 2]> = dofs.map(|dof| dof.limits.unwrap_or(unbounded)).collect();
+        Array2::from_shape_fn((limits.len(), 2), |(i, k)| limits[i][k]).into_pyarray(py)
+    }
+
+    /// Every joint's `weight_multiplier` `(n_joints,)`, in joint order.
+    #[getter]
+    fn joint_weight_multipliers<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
+        let joints = self.inner.joints().iter();
+        PyArray1::from_iter(py, joints.map(|joint| joint.weight_multiplier))
     }
 
     fn __repr__(&self) -> String {
