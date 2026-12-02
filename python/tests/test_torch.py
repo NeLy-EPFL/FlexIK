@@ -128,6 +128,18 @@ def test_gradcheck_3d():
     assert gradcheck(batched_solver(chain()), chain_positions(ANGLES), weights)
 
 
+def test_gradcheck_rotated_root():
+    """Non-identity root rotation, so `root_quat`'s gradient conversion to the
+    rotation tangent space is exercised in full (it partly vanishes at the
+    identity)."""
+    rot_z = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    c, s = math.cos(0.7), math.sin(0.7)
+    rot_x = torch.tensor([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+    positions = chain_positions(ANGLES) @ (rot_x @ rot_z).T
+    weights = torch.ones(len(ANGLES), 4)
+    assert gradcheck(batched_solver(chain()), positions, weights)
+
+
 def test_gradcheck_with_nonuniform_weights_and_multipliers():
     """Both the observation weights and the joints' `weight_multiplier`s must
     be folded into the gradient."""

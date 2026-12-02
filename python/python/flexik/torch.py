@@ -14,7 +14,8 @@ which projections were used.
 
 Constraints inherited from `BatchedSolver`:
 - The kinematic tree must be free-floating (not fixed-base), and the solver
-  config can't have smoothness priors; `BatchedSolver` already enforces both.
+  config can't have smoothness priors. `BatchedSolver(...)` raises `ValueError`
+  otherwise.
 - Gradients are only computed for positions, not weights (that would need the
   solve's residual vector, which isn't exposed) and not a projection's own
   parameters.
@@ -26,6 +27,9 @@ Constraints inherited from `BatchedSolver`:
 try:
     import torch
 except ImportError as e:
+    # PyTorch is an optional dependency (the `torch` extra), so users can install
+    # whichever build they need (e.g. for their CUDA version). Anyone importing
+    # flexik.torch already uses PyTorch anyway.
     raise ImportError(
         "flexik.torch requires PyTorch, which isn't installed in this environment. "
         "Install it with `pip install flexik[torch]`, or install PyTorch yourself."
@@ -34,6 +38,10 @@ except ImportError as e:
 import flexik
 
 __all__ = ["FlexIKSolve", "SolveIK"]
+
+
+def _to_tensor(array, device, dtype):
+    return torch.from_numpy(array).to(device=device, dtype=dtype)
 
 
 class SolveIK(torch.autograd.Function):
@@ -80,9 +88,6 @@ class SolveIK(torch.autograd.Function):
 
         device, dtype = positions.device, positions.dtype
 
-        def to_tensor(array):
-            return torch.from_numpy(array).to(device=device, dtype=dtype)
-
         # The weight the solve actually used for each observation: missing
         # keypoints count as 0, and every weight is multiplied by its joint's
         # `weight_multiplier`. Joints are the last axis in both layouts.
@@ -92,16 +97,20 @@ class SolveIK(torch.autograd.Function):
         )
         effective_weights = torch.where(weights > 0, weights, 0) * multipliers
 
-        root_quat = to_tensor(result.root_quat)
+        root_quat = _to_tensor(result.root_quat, device, dtype)
         # One entry per observation, in the solve's (and Jacobian rows') order.
         ctx.effective_weights = effective_weights.reshape(weights.shape[0], -1)
         ctx.positions_shape = positions.shape
-        ctx.jacobian = to_tensor(result.jacobian)
-        ctx.cholesky_l = to_tensor(result.cholesky_l)
+        ctx.jacobian = _to_tensor(result.jacobian, device, dtype)
+        ctx.cholesky_l = _to_tensor(result.cholesky_l, device, dtype)
         ctx.cholesky_valid = torch.from_numpy(result.cholesky_valid).to(device=device)
         ctx.root_quat = root_quat
 
-        return to_tensor(result.dof_values), to_tensor(result.root_pos), root_quat
+        return (
+            _to_tensor(result.dof_values, device, dtype),
+            _to_tensor(result.root_pos, device, dtype),
+            root_quat,
+        )
 
     @staticmethod
     def backward(ctx, grad_dof_values, grad_root_pos, grad_root_quat):
@@ -117,18 +126,19 @@ class SolveIK(torch.autograd.Function):
         n_observations = weights.shape[1]
         obs_dim = n_rows // n_observations
 
-        # root_quat's incoming gradient is w.r.t. the quaternion (w, x, y, z)
-        # itself, but the linear system operates in the root's 3-dim rotation
-        # *tangent* space (`State::apply_delta` left-multiplies a small-angle
-        # quaternion: root_quat_new = exp(delta) * root_quat). For q = (w, vec),
-        # d(q)/d(delta)|_0 = 0.5 * [-vec^T; w*I + skew(vec)], so
-        # d(Loss)/d(delta) = 0.5 * (w*grad_vec - grad_w*vec - cross(vec, grad_vec)).
+        # The incoming gradient is w.r.t. the 4 quaternion components, but the
+        # solver's state (and thus `jacobian` and `cholesky_l`) represents the
+        # root rotation as a 3-dim world-frame rotation vector `delta`, applied
+        # as `q_new = exp(delta) * q` (see `State::apply_delta`). Convert with
+        # the chain rule, `d(Loss)/d(delta) = (dq/d(delta))^T @ grad_q`, where
+        # for `q = (w, vec)`, `dq/d(delta)` at `delta = 0` is
+        # `0.5 * [-vec^T; w*I - skew(vec)]`.
         qw, qvec = root_quat[..., 0], root_quat[..., 1:4]
         gw, gvec = grad_root_quat[..., 0], grad_root_quat[..., 1:4]
         v_rot_tangent = 0.5 * (
             qw.unsqueeze(-1) * gvec
             - gw.unsqueeze(-1) * qvec
-            - torch.linalg.cross(qvec, gvec, dim=-1)
+            + torch.linalg.cross(qvec, gvec, dim=-1)
         )
 
         # State order: root position, root rotation, then every DOF.
