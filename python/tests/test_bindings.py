@@ -135,6 +135,13 @@ def test_state_arrays_are_read_only_copies(tree):
     assert state.root_pos == pytest.approx([1, 2, 3])
     assert state.root_quat == pytest.approx([1, 0, 0, 0])
 
+    for quat in [(0, 0, 0, 0), (1, 0, 0, np.nan)]:
+        with pytest.raises(ValueError, match="finite and nonzero"):
+            state.root_quat = quat
+        with pytest.raises(ValueError, match="finite and nonzero"):
+            flexik.Joint("root", offset_quat=quat)
+    assert state.root_quat == pytest.approx([1, 0, 0, 0])
+
     copied = copy.copy(state)
     copied.dof_values = [0, 0]
     assert state.dof_values == pytest.approx([0.4, 0.3])

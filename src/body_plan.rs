@@ -356,47 +356,38 @@ impl KinematicTree {
     }
 
     fn from_bodyplan_spec(spec: BodyPlanSpec) -> Result<Self> {
-        let name_to_idx: HashMap<&str, usize> = spec
+        let name_to_idx: HashMap<String, usize> = spec
             .joints
             .iter()
             .enumerate()
-            .map(|(i, j)| (j.name.as_str(), i))
+            .map(|(i, j)| (j.name.clone(), i))
             .collect();
-        let mut parents = Vec::with_capacity(spec.joints.len());
-        for joint in &spec.joints {
-            parents.push(match &joint.parent {
+
+        let mut joints = Vec::with_capacity(spec.joints.len());
+        for joint in spec.joints {
+            let parent = match &joint.parent {
                 None => None,
-                Some(name) => match name_to_idx.get(name.as_str()) {
+                Some(name) => match name_to_idx.get(name) {
                     Some(&idx) => Some(idx),
                     None => bail!("parent joint '{name}' of joint '{}' not found", joint.name),
                 },
-            });
-        }
-        let joints = spec
-            .joints
-            .into_iter()
-            .zip(parents)
-            .map(|(joint, parent)| Joint {
+            };
+            let Ok(offset_quat) = quat_from_wxyz(joint.offset_quat) else {
+                bail!(
+                    "joint '{}' has offset_quat {:?}, but it must be finite and nonzero",
+                    joint.name,
+                    joint.offset_quat
+                );
+            };
+            joints.push(Joint {
                 name: joint.name,
                 parent,
                 offset_pos: Vector3::from(joint.offset_pos),
-                offset_quat: quat_from_wxyz(joint.offset_quat),
-                dofs: joint
-                    .dofs
-                    .into_iter()
-                    .map(|d| {
-                        Dof::new(
-                            d.dof_type,
-                            Vector3::from(d.axis),
-                            d.neutral,
-                            d.limits,
-                            d.weight_multiplier,
-                        )
-                    })
-                    .collect(),
+                offset_quat,
+                dofs: joint.dofs.into_iter().map(Dof::from_dof_spec).collect(),
                 weight_multiplier: joint.weight_multiplier,
-            })
-            .collect();
+            });
+        }
         Self::new(joints, spec.fixed_base)
     }
 }
@@ -435,6 +426,19 @@ struct DofSpec {
     limits: Option<[f32; 2]>,
     #[serde(default = "default_weight_multiplier")]
     weight_multiplier: f32,
+}
+
+impl Dof {
+    fn from_dof_spec(spec: DofSpec) -> Self {
+        let axis = Vector3::from(spec.axis);
+        Dof::new(
+            spec.dof_type,
+            axis,
+            spec.neutral,
+            spec.limits,
+            spec.weight_multiplier,
+        )
+    }
 }
 
 fn default_weight_multiplier() -> f32 {

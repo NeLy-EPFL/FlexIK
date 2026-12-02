@@ -118,3 +118,18 @@ fn rejects_unknown_parent_name_in_json() {
     ]}"#;
     assert!(KinematicTree::from_json_str(json).is_err());
 }
+
+#[test]
+fn rejects_zero_or_nan_offset_quat_in_json() {
+    // Normalizing these would silently give a NaN rotation.
+    for quat in ["[0, 0, 0, 0]", "[1e-9, 0, 0, 0]"] {
+        let json = format!(
+            r#"{{"joints": [{{"name": "root", "parent": null, "offset_pos": [0, 0, 0],
+                "offset_quat": {quat}, "dofs": []}}]}}"#
+        );
+        assert!(
+            KinematicTree::from_json_str(&json).is_err(),
+            "{quat} accepted"
+        );
+    }
+}
