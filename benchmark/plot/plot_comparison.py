@@ -26,10 +26,7 @@ from pathlib import Path
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# FlexIK/RBDL/Pinocchio all cap their Gauss-Newton solve at this many
-# iterations by default (early-stop tolerances usually trigger sooner); KDL
-# uses a higher nominal cap but converges within the same range in practice
-# (see extern/kdl/README.md).
+# Every library's solve is capped at this many iterations per frame.
 MAX_ITERATIONS_PER_SOLVE = 10
 
 # Padding past the widest bar's tip, as a fraction of that bar's value -
@@ -46,16 +43,19 @@ PANEL_WIDTH = 5.84
 LEFT_MARGIN = 1.92
 RIGHT_MARGIN = 0.24
 
-# One column, one row per metric: mean latency, then fixed-iteration
-# latency, then single-thread throughput, then multi-thread throughput.
+# One column, one row per metric: fixed-iteration latency, then mean latency,
+# then single-thread throughput, then multi-thread throughput. Fixed-iteration
+# latency comes first because it compares the same amount of work per frame:
+# the libraries' early-stopping rules differ (RBDL's and KDL's can't be made to
+# match FlexIK's), so mean latency partly reflects those rules.
 # "scale" converts the raw JSON units (us, fps) to the panel's own axis unit
 # (ms, kFPS); a bar under 1 (in that unit) instead displays its label in
 # "small_unit" (us, FPS) - see format_value - without changing the bar's
 # own length, which always stays in the panel's one fixed axis unit.
 METRICS = [
     {
-        "key": "single_frame_latency_us",
-        "title": "Mean single-frame latency (with early stopping)",
+        "key": "single_frame_latency_max_us",
+        "title": f"Single-frame latency (fixed {MAX_ITERATIONS_PER_SOLVE} iterations)",
         "xlabel": "Latency (ms)",
         "unit": "ms",
         "small_unit": "μs",
@@ -63,8 +63,8 @@ METRICS = [
         "row": 0,
     },
     {
-        "key": "single_frame_latency_max_us",
-        "title": f"Single-frame latency (fixed {MAX_ITERATIONS_PER_SOLVE} iterations)",
+        "key": "single_frame_latency_us",
+        "title": "Mean single-frame latency (with early stopping)",
         "xlabel": "Latency (ms)",
         "unit": "ms",
         "small_unit": "μs",
@@ -100,6 +100,7 @@ ORDER = [
     "rbdl",
     "rbdl-python",
     "pinocchio-cpp",
+    "pinocchio-cpp-f32",
     "pinocchio",
     "kdl",
 ]
@@ -110,6 +111,7 @@ DISPLAY_NAMES = {
     "kdl": "KDL",
     "pinocchio": "Pinocchio (Python)",
     "pinocchio-cpp": "Pinocchio (C++)",
+    "pinocchio-cpp-f32": "Pinocchio (C++, f32)",
     "rbdl": "RBDL (C++)",
     "rbdl-python": "RBDL (Python)",
 }

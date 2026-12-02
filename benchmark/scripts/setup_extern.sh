@@ -70,7 +70,7 @@ setup_kdl() {
     cmake --build okd-src/orocos_kdl/build -j"$JOBS"
     cmake --install okd-src/orocos_kdl/build
 
-    g++ -O3 -std=c++17 -pthread -DFLEXIK_ASSETS_DIR='"../../assets"' \
+    g++ -O3 -DNDEBUG -std=c++17 -pthread -DFLEXIK_ASSETS_DIR='"../../assets"' \
         -I install/include -I install/include/eigen3 -I install/include/kdl \
         -o bench_kdl bench_kdl.cpp \
         -L install/lib -lorocos-kdl -Wl,-rpath,'$ORIGIN/install/lib'
@@ -99,7 +99,7 @@ setup_rbdl() {
     # Static library for the C++ benchmark.
     cmake -S rbdl-src -B rbdl-src/build "${common_flags[@]}" -DRBDL_BUILD_STATIC=ON
     cmake --build rbdl-src/build -j"$JOBS"
-    g++ -O3 -std=c++17 -pthread -DFLEXIK_ASSETS_DIR='"../../assets"' \
+    g++ -O3 -DNDEBUG -std=c++17 -pthread -DFLEXIK_ASSETS_DIR='"../../assets"' \
         -I rbdl-src/include -I rbdl-src/build/include -I eigen-src \
         -o bench_rbdl bench_rbdl.cpp rbdl-src/build/librbdl.a
 
@@ -136,8 +136,10 @@ setup_pinocchio() {
     make_venv .venv312 "${PINOCCHIO_PYTHON_PACKAGES[@]}"
     local cmeel=.venv312/lib/python3.12/site-packages/cmeel.prefix
     # Pinocchio's joint-model variant has more alternatives than Boost's
-    # default limits allow; these match pinocchioTargets.cmake.
-    g++ -O3 -std=c++17 -pthread \
+    # default limits allow; these match pinocchioTargets.cmake. -DNDEBUG matters
+    # most here: Pinocchio and Eigen are header-only, so without it their
+    # runtime assertions run inside the timed solve loop.
+    g++ -O3 -DNDEBUG -std=c++17 -pthread \
         -DBOOST_MPL_LIMIT_LIST_SIZE=30 -DBOOST_MPL_LIMIT_VECTOR_SIZE=30 \
         -DBOOST_MPL_CFG_NO_PREPROCESSED_HEADERS -DBOOST_FUSION_INVOKE_MAX_ARITY=12 \
         -I "$cmeel/include" -I ../rbdl/eigen-src \

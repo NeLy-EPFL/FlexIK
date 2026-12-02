@@ -15,7 +15,7 @@ Prints a correctness cross-check (synthetic exact-fit frames) followed by the 3 
 
 ## Native C++ benchmark
 
-`bench_pinocchio_cpp.cpp` is a native C++ port of `bench_pinocchio.py`: same model construction and Gauss-Newton/LM math, ported line for line to Pinocchio's C++ API, with the outer-loop linear algebra done in Eigen instead of numpy. It exists to measure Pinocchio's own C++ speed on this workload without Python/numpy overhead.
+`bench_pinocchio_cpp.cpp` is a native C++ port of `bench_pinocchio.py`: same model construction and Gauss-Newton/LM math, with the outer-loop linear algebra done in Eigen instead of numpy. It exists to measure Pinocchio's own C++ speed on this workload without Python/numpy overhead, so it is written the way an efficient C++ user would write it: it forms the normal equations from the stacked keypoint Jacobian in one product, solves them by LDLT (they are symmetric positive definite), allocates nothing per iteration, and is compiled with `-DNDEBUG` (Pinocchio and Eigen are header-only, so their runtime assertions would otherwise run inside the timed loop). It runs every body twice: in double precision (`pinocchio-cpp-<body>.json`, Pinocchio's default) and in single precision (`pinocchio-cpp-f32-<body>.json`, FlexIK's precision), by casting the model with `ModelTpl::cast<float>()`.
 
 ### Build
 
