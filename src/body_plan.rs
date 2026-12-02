@@ -6,7 +6,7 @@ use nalgebra::{Unit, UnitQuaternion, Vector3};
 use serde::Deserialize;
 
 use crate::error::{Result, bail};
-use crate::utils::quat_from_wxyz;
+use crate::utils::{is_valid_weight, quat_from_wxyz};
 
 // =============================================================================
 //  Data structures for the actual algorithm
@@ -40,7 +40,7 @@ pub struct Dof {
     /// solver step. Unbounded if `None`.
     pub limits: Option<[f32; 2]>,
     /// Static multiplier on the weight of every DOF prior (neutral pose and
-    /// smoothness) for this DOF.
+    /// smoothness) for this DOF. Must be finite and non-negative.
     pub weight_multiplier: f32,
 }
 
@@ -83,6 +83,7 @@ pub struct Joint {
     pub dofs: Vec<Dof>,
     /// Static multiplier on the weight of every observation of this joint's
     /// keypoint, e.g. lower for keypoints that are generally hard to detect.
+    /// Must be finite and non-negative.
     pub weight_multiplier: f32,
 }
 
@@ -138,8 +139,9 @@ impl KinematicTree {
     ///
     /// Returns an error unless exactly one joint has no parent, every parent
     /// index is valid, the parent links form a tree (no cycles), joint names
-    /// are unique, every DOF axis is finite and nonzero, and every DOF's limits
-    /// (if any) satisfy `min <= max` with no NaN.
+    /// are unique, every DOF axis is finite and nonzero, every DOF's limits (if
+    /// any) satisfy `min <= max` with no NaN, and every joint and DOF
+    /// `weight_multiplier` is finite and non-negative.
     pub fn new(joints: Vec<Joint>, fixed_base: bool) -> Result<Self> {
         let n_joints = joints.len();
 
@@ -163,7 +165,23 @@ impl KinematicTree {
                 }
                 Some(p) => children[p].push(i),
             }
+            if !is_valid_weight(joint.weight_multiplier) {
+                bail!(
+                    "joint '{}' has weight_multiplier {}, but it must be finite and \
+                     non-negative",
+                    joint.name,
+                    joint.weight_multiplier
+                );
+            }
             for dof in &joint.dofs {
+                if !is_valid_weight(dof.weight_multiplier) {
+                    bail!(
+                        "joint '{}' has a DOF with weight_multiplier {}, but it must be \
+                         finite and non-negative",
+                        joint.name,
+                        dof.weight_multiplier
+                    );
+                }
                 if !dof.axis.iter().all(|x| x.is_finite()) {
                     bail!(
                         "joint '{}' has a DOF with a zero or non-finite axis",

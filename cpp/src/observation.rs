@@ -95,7 +95,8 @@ pub mod ffi {
 
         /// Adds an observed 3D world position of joint `joint_idx`'s keypoint,
         /// e.g. triangulated from several cameras. `weight` is multiplied by
-        /// the joint's `weight_multiplier` to give the final weight.
+        /// the joint's `weight_multiplier` to give the final weight. Must be
+        /// finite and non-negative, or solving returns an error.
         pub fn add_position_3d(&mut self, joint_idx: usize, pos: Vec3, weight: f32) {
             let keypoint =
                 observation::KeypointObservation::position_3d(joint_idx, pos.into(), weight);

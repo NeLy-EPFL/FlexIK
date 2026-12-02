@@ -52,7 +52,7 @@ impl Dof {
     /// - `limits`: optional hard limits `(min, max)`, enforced by clamping
     ///   after each solver step.
     /// - `weight_multiplier`: static multiplier on every DOF prior's weight
-    ///   for this DOF.
+    ///   for this DOF. Must be finite and non-negative.
     #[new]
     #[pyo3(signature = (
         dof_type=DofType::Hinge, axis=None, neutral=0.0, limits=None, weight_multiplier=1.0,
@@ -126,7 +126,7 @@ impl Joint {
     ///   of the joint relative to its parent.
     /// - `dofs`: applied in order.
     /// - `weight_multiplier`: static multiplier on every observation's weight
-    ///   for this joint's keypoint.
+    ///   for this joint's keypoint. Must be finite and non-negative.
     #[new]
     #[pyo3(signature = (
         name, parent=None, offset_pos=None, offset_quat=None, dofs=Vec::new(),

@@ -14,6 +14,7 @@ use crate::priors::{
     DofNeutralPrior, DofSmoothnessPrior, Priors, RootSmoothnessPrior, RootUprightPrior,
 };
 use crate::state::State;
+use crate::utils::is_valid_weight;
 
 // =============================================================================
 //  Configuration
@@ -144,7 +145,7 @@ impl SolverConfig {
 }
 
 fn check_weight(weight: f32) -> Result<()> {
-    if !(weight.is_finite() && weight >= 0.0) {
+    if !is_valid_weight(weight) {
         bail!("prior weights must be finite and non-negative, got {weight}");
     }
     Ok(())
@@ -237,6 +238,16 @@ impl SolverCore {
             bail!(
                 "observation of joint {idx}, but the tree has {} joints",
                 self.tree.n_joints()
+            );
+        }
+        // A negative or NaN weight would make `jtj` indefinite or NaN, so the
+        // Cholesky solve would fail and the solve stop silently.
+        if let Some(obs) = observations.iter().find(|o| !is_valid_weight(o.weight)) {
+            bail!(
+                "observation of joint {} has weight {}, but weights must be finite \
+                 and non-negative",
+                obs.joint_idx,
+                obs.weight
             );
         }
         Ok(())

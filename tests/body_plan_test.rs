@@ -85,6 +85,20 @@ fn rejects_invalid_trees() {
                 vec![limited_hinge([0.0, f32::NAN])],
             )],
         ),
+        ("negative joint weight", {
+            let mut a = joint("a", None, [0.0; 3], vec![]);
+            a.weight_multiplier = -1.0;
+            vec![a]
+        }),
+        (
+            "NaN DOF weight",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![Dof::new(DofType::Hinge, z, 0.0, None, f32::NAN)],
+            )],
+        ),
     ];
     for (name, joints) in cases {
         assert!(
