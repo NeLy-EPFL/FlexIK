@@ -11,7 +11,7 @@ use crate::error::{Result, bail};
 use crate::forward::{ForwardKinematicsWorkspace, forward_kinematics_unchecked};
 use crate::observation::{KeypointObservation, ObservationSequence, ObservedPosition};
 use crate::priors::{
-    DofNeutralPrior, DofSmoothnessPrior, DofWeights, Priors, RootSmoothnessPrior, RootUprightPrior,
+    DofNeutralPrior, DofSmoothnessPrior, Priors, RootSmoothnessPrior, RootUprightPrior,
 };
 use crate::state::State;
 use crate::utils::is_valid_weight;
@@ -99,8 +99,11 @@ impl SolverConfig {
         hinge_weight: Option<f32>,
         slide_weight: Option<f32>,
     ) -> Result<()> {
-        let weights = dof_weights(hinge_weight, slide_weight)?;
-        let prior = DofNeutralPrior { weights };
+        check_dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofNeutralPrior {
+            hinge_weight,
+            slide_weight,
+        };
         set_once(&mut self.priors.dof_neutral, prior, "DOF neutral")
     }
 
@@ -137,8 +140,11 @@ impl SolverConfig {
         hinge_weight: Option<f32>,
         slide_weight: Option<f32>,
     ) -> Result<()> {
-        let weights = dof_weights(hinge_weight, slide_weight)?;
-        let prior = DofSmoothnessPrior { weights };
+        check_dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofSmoothnessPrior {
+            hinge_weight,
+            slide_weight,
+        };
         set_once(&mut self.priors.dof_smoothness, prior, "DOF smoothness")
     }
 
@@ -167,14 +173,14 @@ fn check_weight(weight: f32) -> Result<()> {
     Ok(())
 }
 
-fn dof_weights(hinge: Option<f32>, slide: Option<f32>) -> Result<DofWeights> {
-    if hinge.is_none() && slide.is_none() {
+fn check_dof_weights(hinge_weight: Option<f32>, slide_weight: Option<f32>) -> Result<()> {
+    if hinge_weight.is_none() && slide_weight.is_none() {
         bail!("a DOF prior needs a hinge weight, a slide weight, or both");
     }
-    for weight in [hinge, slide].into_iter().flatten() {
+    for weight in [hinge_weight, slide_weight].into_iter().flatten() {
         check_weight(weight)?;
     }
-    Ok(DofWeights { hinge, slide })
+    Ok(())
 }
 
 fn set_once<T>(slot: &mut Option<T>, value: T, name: &str) -> Result<()> {

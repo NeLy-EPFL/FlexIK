@@ -14,19 +14,14 @@ use crate::body_plan::{DofType, KinematicTree};
 use crate::error::{Result, bail};
 use crate::state::State;
 
-/// Base weights of a DOF prior, one per DOF type since their units differ
-/// (radians vs length). A weight may be `None` only if the tree has no DOF of
-/// that type, which [`Priors::check_tree`] enforces.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DofWeights {
-    pub hinge: Option<f32>,
-    pub slide: Option<f32>,
-}
-
-/// Pulls each DOF toward its neutral value.
+/// Pulls each DOF toward its neutral value. The weights are per DOF type, since
+/// hinge values are angles and slide values are lengths. A weight may be `None`
+/// only if the tree has no DOF of that type, which [`Priors::check_tree`]
+/// enforces.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DofNeutralPrior {
-    pub weights: DofWeights,
+    pub hinge_weight: Option<f32>,
+    pub slide_weight: Option<f32>,
 }
 
 /// Pulls the root's local `body_up` axis toward `world_up`.
@@ -39,10 +34,12 @@ pub(crate) struct RootUprightPrior {
     pub world_up: Vector3<f32>,
 }
 
-/// Pulls each DOF toward its value in the previous frame.
+/// Pulls each DOF toward its value in the previous frame. Weights as in
+/// [`DofNeutralPrior`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DofSmoothnessPrior {
-    pub weights: DofWeights,
+    pub hinge_weight: Option<f32>,
+    pub slide_weight: Option<f32>,
 }
 
 /// Pulls the root pose toward the previous frame's.
@@ -80,15 +77,18 @@ impl Priors {
         if tree.fixed_base() && self.has_root() {
             bail!("root priors can't be used with a fixed-base tree");
         }
-        let dof_priors = [
-            ("DOF neutral", self.dof_neutral.map(|p| p.weights)),
-            ("DOF smoothness", self.dof_smoothness.map(|p| p.weights)),
-        ];
+        let neutral = self.dof_neutral.map(|p| (p.hinge_weight, p.slide_weight));
+        let smoothness = self
+            .dof_smoothness
+            .map(|p| (p.hinge_weight, p.slide_weight));
+        let dof_priors = [("DOF neutral", neutral), ("DOF smoothness", smoothness)];
         for (name, weights) in dof_priors {
-            let Some(weights) = weights else { continue };
+            let Some((hinge_weight, slide_weight)) = weights else {
+                continue;
+            };
             for (dof_type, weight, label) in [
-                (DofType::Hinge, weights.hinge, "hinge"),
-                (DofType::Slide, weights.slide, "slide"),
+                (DofType::Hinge, hinge_weight, "hinge"),
+                (DofType::Slide, slide_weight, "slide"),
             ] {
                 let in_tree = tree.dof_types().contains(&dof_type);
                 match (in_tree, weight) {
@@ -143,7 +143,9 @@ impl DofNeutralPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = tree.dof_neutrals();
-        accumulate_dof_targets(tree, &state.dof_values, targets, self.weights, jtj, jtr);
+        let (hinge_weight, slide_weight) = (self.hinge_weight, self.slide_weight);
+        let values = &state.dof_values;
+        accumulate_dof_targets(tree, values, targets, hinge_weight, slide_weight, jtj, jtr);
     }
 }
 
@@ -157,7 +159,9 @@ impl DofSmoothnessPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = &prev_state.dof_values;
-        accumulate_dof_targets(tree, &state.dof_values, targets, self.weights, jtj, jtr);
+        let (hinge_weight, slide_weight) = (self.hinge_weight, self.slide_weight);
+        let values = &state.dof_values;
+        accumulate_dof_targets(tree, values, targets, hinge_weight, slide_weight, jtj, jtr);
     }
 }
 
@@ -204,7 +208,7 @@ impl RootSmoothnessPrior {
 }
 
 /// Pulls every DOF toward `targets`, with per-DOF weight
-/// `weights.hinge` or `weights.slide` (by DOF type) times
+/// `hinge_weight` or `slide_weight` (by DOF type) times
 /// `Dof::weight_multiplier`. Shared by both DOF priors, which differ only in
 /// their targets. Only touches the diagonal. Assumes the priors passed
 /// [`Priors::check_tree`], so a missing weight is never needed.
@@ -212,7 +216,8 @@ fn accumulate_dof_targets(
     tree: &KinematicTree,
     values: &[f32],
     targets: &[f32],
-    weights: DofWeights,
+    hinge_weight: Option<f32>,
+    slide_weight: Option<f32>,
     jtj: &mut DMatrix<f32>,
     jtr: &mut DVector<f32>,
 ) {
@@ -227,8 +232,8 @@ fn accumulate_dof_targets(
         .enumerate()
     {
         let weight = match dof_type {
-            DofType::Hinge => weights.hinge,
-            DofType::Slide => weights.slide,
+            DofType::Hinge => hinge_weight,
+            DofType::Slide => slide_weight,
         };
         let w = weight.unwrap_or(0.0) * multiplier;
         let s = n_root_dofs + d;
