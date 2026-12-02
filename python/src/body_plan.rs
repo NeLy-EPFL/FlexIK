@@ -50,8 +50,8 @@ impl Dof {
     ///   normalized to unit length.
     /// - `neutral`: neutral value (radians for hinges, length for slides), also
     ///   the target of the DOF neutral prior.
-    /// - `limits`: optional hard limits `(min, max)`, enforced by clamping
-    ///   after each solver step.
+    /// - `limits`: optional hard limits `(min, max)`. The solver keeps the DOF
+    ///   within them and finds the best pose within the limits.
     /// - `weight_multiplier`: static multiplier on every DOF prior's weight
     ///   for this DOF. Must be finite and non-negative.
     #[new]

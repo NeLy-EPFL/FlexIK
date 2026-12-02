@@ -36,8 +36,8 @@ pub struct Dof {
     /// Neutral value of the DOF: an angle in radians for a hinge DOF, or a
     /// position for a slide DOF. Also the target of the DOF neutral prior.
     pub neutral: f32,
-    /// Optional hard limits `[min, max]`, enforced by clamping after each
-    /// solver step. Unbounded if `None`.
+    /// Optional hard limits `[min, max]`. The solver keeps the DOF within them
+    /// and finds the best pose within the limits. Unbounded if `None`.
     pub limits: Option<[f32; 2]>,
     /// Static multiplier on the weight of every DOF prior (neutral pose and
     /// smoothness) for this DOF. Must be finite and non-negative.
