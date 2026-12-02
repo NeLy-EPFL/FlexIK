@@ -79,8 +79,20 @@ fn run_ik_from_ortho2d_obs(
     // With height unobserved, the neutral pose is the main thing keeping each keypoint at a
     // plausible height, so the neutral prior is stronger than in from_3d.
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(Some(2.0 * prior_weight), None)?; // favor natural poses
-    config.add_dof_smoothness_prior(Some(prior_weight), None)?; // favor smooth motion
+    // Favor natural poses
+    let dof_neutral_prior_weight_hinge = Some(2.0 * prior_weight);
+    let dof_neutral_prior_weight_slide = None; // the example bodies have no slide DOFs
+    config.add_dof_neutral_prior(
+        dof_neutral_prior_weight_hinge,
+        dof_neutral_prior_weight_slide,
+    )?;
+    // Favor smooth motion
+    let dof_smoothness_prior_weight_hinge = Some(prior_weight);
+    let dof_smoothness_prior_weight_slide = None; // the example bodies have no slide DOFs
+    config.add_dof_smoothness_prior(
+        dof_smoothness_prior_weight_hinge,
+        dof_smoothness_prior_weight_slide,
+    )?;
     // The body's absolute height can't be recovered, so it stays at the initial height
     let initial_state = if on_ground {
         neutral_pose_on_ground(&tree)?

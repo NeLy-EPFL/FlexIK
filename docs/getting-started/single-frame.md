@@ -35,7 +35,9 @@ The example below loads a body plan, then creates a solver with the default iter
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();  // or SolverConfig::new(...)
-    config.add_dof_neutral_prior(Some(1e-3), None)?;
+    let dof_neutral_prior_weight_hinge = Some(1e-3);
+    let dof_neutral_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_neutral_prior(dof_neutral_prior_weight_hinge, dof_neutral_prior_weight_slide)?;
     let mut solver = SingleFrameSolver::new(&tree, &config)?;
 
     // Construct a mutable state once, reuse across many solves (to be used later)
@@ -64,7 +66,10 @@ The example below loads a body plan, then creates a solver with the default iter
     // Fallible calls return a result; flexik::unwrap gets its value or throws
     auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
     auto config = flexik::SolverConfig::create();  // every iteration setting has a default
-    flexik::unwrap(config->add_dof_neutral_prior(1e-3f, std::nullopt));
+    float dof_neutral_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                                 dof_neutral_prior_weight_slide));
     auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config));
 
     // Initiate a state object once, reuse across many solves (to be used later)

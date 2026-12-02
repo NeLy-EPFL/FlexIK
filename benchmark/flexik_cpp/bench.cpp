@@ -49,7 +49,8 @@ constexpr int kNWarmupCalls = 500;
 // Throughput metrics report the median of this many timed runs.
 constexpr int kNThroughputRuns = 5;
 
-// The default config plus a DOF neutral prior of weight `neutral_weight`.
+// The default config plus a DOF neutral prior of hinge weight
+// `neutral_weight`.
 // `early_stop = false` sets both tolerances to 0, so every solve runs the full
 // `n_iterations`.
 std::unique_ptr<flexik::SolverConfig> solver_config(float neutral_weight,
@@ -59,7 +60,11 @@ std::unique_ptr<flexik::SolverConfig> solver_config(float neutral_weight,
     config = flexik::SolverConfig::create(config->n_iterations(), 0, 0,
                                            config->damping());
   }
-  flexik::unwrap(config->add_dof_neutral_prior(neutral_weight, std::nullopt));
+  float dof_neutral_prior_weight_hinge = neutral_weight;
+  // The benchmark bodies have no slide DOFs
+  std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;
+  flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                               dof_neutral_prior_weight_slide));
   return config;
 }
 

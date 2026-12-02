@@ -23,8 +23,13 @@ pub fn solver_config(neutral_weight: f32, early_stop: bool) -> SolverConfig {
     if !early_stop {
         config = SolverConfig::new(config.n_iterations(), 0.0, 0.0, config.damping());
     }
+    let dof_neutral_prior_weight_hinge = Some(neutral_weight);
+    let dof_neutral_prior_weight_slide = None; // the benchmark bodies have no slide DOFs
     config
-        .add_dof_neutral_prior(Some(neutral_weight), None)
+        .add_dof_neutral_prior(
+            dof_neutral_prior_weight_hinge,
+            dof_neutral_prior_weight_slide,
+        )
         .expect("a DOF neutral prior is always valid");
     config
 }

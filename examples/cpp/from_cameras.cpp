@@ -81,10 +81,19 @@ IkOutput run_ik_from_camera_obs(const std::filesystem::path& body_plan_path,
 
   // ===== Step 3: Configure the solver ======================================
   auto config = flexik::SolverConfig::create();
-  // favor natural poses
-  flexik::unwrap(config->add_dof_neutral_prior(prior_weight, std::nullopt));
-  // favor smooth motion
-  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight, std::nullopt));
+  // Favor natural poses
+  float dof_neutral_prior_weight_hinge = prior_weight;
+  // The example bodies have no slide DOFs
+  std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;
+  flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                               dof_neutral_prior_weight_slide));
+  // Favor smooth motion
+  float dof_smoothness_prior_weight_hinge = prior_weight;
+  // The example bodies have no slide DOFs
+  std::optional<float> dof_smoothness_prior_weight_slide = std::nullopt;
+  flexik::unwrap(
+      config->add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge,
+                                       dof_smoothness_prior_weight_slide));
 
   // ===== Step 4: Solve =====================================================
   auto solver = flexik::unwrap(

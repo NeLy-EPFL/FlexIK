@@ -143,9 +143,15 @@ impl DofNeutralPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = tree.dof_neutrals();
-        let (hinge_weight, slide_weight) = (self.hinge_weight, self.slide_weight);
-        let values = &state.dof_values;
-        accumulate_dof_targets(tree, values, targets, hinge_weight, slide_weight, jtj, jtr);
+        accumulate_dof_targets(
+            tree,
+            &state.dof_values,
+            targets,
+            self.hinge_weight,
+            self.slide_weight,
+            jtj,
+            jtr,
+        );
     }
 }
 
@@ -159,9 +165,15 @@ impl DofSmoothnessPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = &prev_state.dof_values;
-        let (hinge_weight, slide_weight) = (self.hinge_weight, self.slide_weight);
-        let values = &state.dof_values;
-        accumulate_dof_targets(tree, values, targets, hinge_weight, slide_weight, jtj, jtr);
+        accumulate_dof_targets(
+            tree,
+            &state.dof_values,
+            targets,
+            self.hinge_weight,
+            self.slide_weight,
+            jtj,
+            jtr,
+        );
     }
 }
 
