@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use nalgebra::{Quaternion, UnitQuaternion, Vector3};
+use nalgebra::{UnitQuaternion, Vector3};
 use numpy::ndarray::Array2;
 use numpy::{AllowTypeChange, IntoPyArray, PyArray1, PyArray2, PyArrayLike1};
 use pyo3::exceptions::PyKeyError;
@@ -53,7 +53,7 @@ impl Dof {
     /// - `limits`: optional hard limits `(min, max)`, enforced by clamping
     ///   after each solver step.
     /// - `weight_multiplier`: static multiplier on every DOF prior's weight
-    ///   for this DOF.
+    ///   for this DOF. Must be finite and non-negative.
     #[new]
     #[pyo3(signature = (
         dof_type=DofType::Hinge, axis=None, neutral=0.0, limits=None, weight_multiplier=1.0,
@@ -123,11 +123,12 @@ impl Joint {
     /// - `name`: unique within a tree.
     /// - `parent`: index of the parent joint in the list passed to
     ///   `KinematicTree`, or `None` for the root.
-    /// - `offset_pos`, `offset_quat`: position and rotation (`(w, x, y, z)`)
-    ///   of the joint relative to its parent.
+    /// - `offset_pos`, `offset_quat`: position and rotation (`(w, x, y, z)`,
+    ///   normalized; must be finite and nonzero) of the joint relative to its
+    ///   parent.
     /// - `dofs`: applied in order.
     /// - `weight_multiplier`: static multiplier on every observation's weight
-    ///   for this joint's keypoint.
+    ///   for this joint's keypoint. Must be finite and non-negative.
     #[new]
     #[pyo3(signature = (
         name, parent=None, offset_pos=None, offset_quat=None, dofs=Vec::new(),
@@ -147,8 +148,8 @@ impl Joint {
         };
         let offset_quat = match offset_quat {
             Some(quat) => {
-                let [w, x, y, z] = to_vector::<4>(quat, "offset_quat")?;
-                UnitQuaternion::from_quaternion(Quaternion::new(w, x, y, z))
+                let wxyz = to_vector::<4>(quat, "offset_quat")?;
+                flexik_core::quat_from_wxyz(wxyz).map_err(to_py_err)?
             }
             None => UnitQuaternion::identity(),
         };

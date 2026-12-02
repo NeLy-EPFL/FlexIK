@@ -6,7 +6,7 @@ use nalgebra::{Unit, UnitQuaternion, Vector3};
 use serde::Deserialize;
 
 use crate::error::{Result, bail};
-use crate::utils::quat_from_wxyz;
+use crate::utils::{is_valid_weight, quat_from_wxyz};
 
 // =============================================================================
 //  Data structures for the actual algorithm
@@ -40,7 +40,7 @@ pub struct Dof {
     /// solver step. Unbounded if `None`.
     pub limits: Option<[f32; 2]>,
     /// Static multiplier on the weight of every DOF prior (neutral pose and
-    /// smoothness) for this DOF.
+    /// smoothness) for this DOF. Must be finite and non-negative.
     pub weight_multiplier: f32,
 }
 
@@ -83,6 +83,7 @@ pub struct Joint {
     pub dofs: Vec<Dof>,
     /// Static multiplier on the weight of every observation of this joint's
     /// keypoint, e.g. lower for keypoints that are generally hard to detect.
+    /// Must be finite and non-negative.
     pub weight_multiplier: f32,
 }
 
@@ -138,8 +139,9 @@ impl KinematicTree {
     ///
     /// Returns an error unless exactly one joint has no parent, every parent
     /// index is valid, the parent links form a tree (no cycles), joint names
-    /// are unique, every DOF axis is finite and nonzero, and every DOF's limits
-    /// (if any) satisfy `min <= max` with no NaN.
+    /// are unique, every DOF axis is finite and nonzero, every DOF's limits (if
+    /// any) satisfy `min <= max` with no NaN, and every joint and DOF
+    /// `weight_multiplier` is finite and non-negative.
     pub fn new(joints: Vec<Joint>, fixed_base: bool) -> Result<Self> {
         let n_joints = joints.len();
 
@@ -163,7 +165,23 @@ impl KinematicTree {
                 }
                 Some(p) => children[p].push(i),
             }
+            if !is_valid_weight(joint.weight_multiplier) {
+                bail!(
+                    "joint '{}' has weight_multiplier {}, but it must be finite and \
+                     non-negative",
+                    joint.name,
+                    joint.weight_multiplier
+                );
+            }
             for dof in &joint.dofs {
+                if !is_valid_weight(dof.weight_multiplier) {
+                    bail!(
+                        "joint '{}' has a DOF with weight_multiplier {}, but it must be \
+                         finite and non-negative",
+                        joint.name,
+                        dof.weight_multiplier
+                    );
+                }
                 if !dof.axis.iter().all(|x| x.is_finite()) {
                     bail!(
                         "joint '{}' has a DOF with a zero or non-finite axis",
@@ -338,47 +356,38 @@ impl KinematicTree {
     }
 
     fn from_bodyplan_spec(spec: BodyPlanSpec) -> Result<Self> {
-        let name_to_idx: HashMap<&str, usize> = spec
+        let name_to_idx: HashMap<String, usize> = spec
             .joints
             .iter()
             .enumerate()
-            .map(|(i, j)| (j.name.as_str(), i))
+            .map(|(i, j)| (j.name.clone(), i))
             .collect();
-        let mut parents = Vec::with_capacity(spec.joints.len());
-        for joint in &spec.joints {
-            parents.push(match &joint.parent {
+
+        let mut joints = Vec::with_capacity(spec.joints.len());
+        for joint in spec.joints {
+            let parent = match &joint.parent {
                 None => None,
-                Some(name) => match name_to_idx.get(name.as_str()) {
+                Some(name) => match name_to_idx.get(name) {
                     Some(&idx) => Some(idx),
                     None => bail!("parent joint '{name}' of joint '{}' not found", joint.name),
                 },
-            });
-        }
-        let joints = spec
-            .joints
-            .into_iter()
-            .zip(parents)
-            .map(|(joint, parent)| Joint {
+            };
+            let Ok(offset_quat) = quat_from_wxyz(joint.offset_quat) else {
+                bail!(
+                    "joint '{}' has offset_quat {:?}, but it must be finite and nonzero",
+                    joint.name,
+                    joint.offset_quat
+                );
+            };
+            joints.push(Joint {
                 name: joint.name,
                 parent,
                 offset_pos: Vector3::from(joint.offset_pos),
-                offset_quat: quat_from_wxyz(joint.offset_quat),
-                dofs: joint
-                    .dofs
-                    .into_iter()
-                    .map(|d| {
-                        Dof::new(
-                            d.dof_type,
-                            Vector3::from(d.axis),
-                            d.neutral,
-                            d.limits,
-                            d.weight_multiplier,
-                        )
-                    })
-                    .collect(),
+                offset_quat,
+                dofs: joint.dofs.into_iter().map(Dof::from_dof_spec).collect(),
                 weight_multiplier: joint.weight_multiplier,
-            })
-            .collect();
+            });
+        }
         Self::new(joints, spec.fixed_base)
     }
 }
@@ -417,6 +426,19 @@ struct DofSpec {
     limits: Option<[f32; 2]>,
     #[serde(default = "default_weight_multiplier")]
     weight_multiplier: f32,
+}
+
+impl Dof {
+    fn from_dof_spec(spec: DofSpec) -> Self {
+        let axis = Vector3::from(spec.axis);
+        Dof::new(
+            spec.dof_type,
+            axis,
+            spec.neutral,
+            spec.limits,
+            spec.weight_multiplier,
+        )
+    }
 }
 
 fn default_weight_multiplier() -> f32 {

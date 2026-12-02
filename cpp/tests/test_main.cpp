@@ -158,9 +158,10 @@ void test_state_accessors() {
   state->set_root_pos({1, 2, 3});
   CHECK(state->root_pos().z == 3);
   // Normalized: a 90 degree rotation about Z.
-  state->set_root_quat({2, 0, 0, 2});
+  flexik::unwrap(state->set_root_quat({2, 0, 0, 2}));
   CHECK(near(state->root_quat().w, std::sqrt(0.5f), 1e-6f));
   CHECK(near(state->root_quat().z, std::sqrt(0.5f), 1e-6f));
+  CHECK_THROWS(flexik::unwrap(state->set_root_quat({0, 0, 0, 0})), InvalidInput);
 
   std::vector<float> dof_values{0.4f, 0.3f};
   flexik::unwrap(state->set_dof_values(dof_values));

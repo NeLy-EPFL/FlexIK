@@ -85,6 +85,20 @@ fn rejects_invalid_trees() {
                 vec![limited_hinge([0.0, f32::NAN])],
             )],
         ),
+        ("negative joint weight", {
+            let mut a = joint("a", None, [0.0; 3], vec![]);
+            a.weight_multiplier = -1.0;
+            vec![a]
+        }),
+        (
+            "NaN DOF weight",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![Dof::new(DofType::Hinge, z, 0.0, None, f32::NAN)],
+            )],
+        ),
     ];
     for (name, joints) in cases {
         assert!(
@@ -103,4 +117,19 @@ fn rejects_unknown_parent_name_in_json() {
          "offset_quat": [1, 0, 0, 0], "dofs": []}
     ]}"#;
     assert!(KinematicTree::from_json_str(json).is_err());
+}
+
+#[test]
+fn rejects_zero_or_nan_offset_quat_in_json() {
+    // Normalizing these would silently give a NaN rotation.
+    for quat in ["[0, 0, 0, 0]", "[1e-9, 0, 0, 0]"] {
+        let json = format!(
+            r#"{{"joints": [{{"name": "root", "parent": null, "offset_pos": [0, 0, 0],
+                "offset_quat": {quat}, "dofs": []}}]}}"#
+        );
+        assert!(
+            KinematicTree::from_json_str(&json).is_err(),
+            "{quat} accepted"
+        );
+    }
 }

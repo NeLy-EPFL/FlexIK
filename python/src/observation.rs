@@ -188,7 +188,8 @@ pub(crate) struct KeypointObservation {
 impl KeypointObservation {
     /// A 3D world position `pos` `(3,)`, e.g. triangulated from several
     /// cameras. `weight` is multiplied by the joint's `weight_multiplier` to
-    /// give the final weight.
+    /// give the final weight. Must be finite and non-negative, or solving
+    /// raises `ValueError`.
     #[staticmethod]
     #[pyo3(signature = (joint_idx, pos, weight=1.0))]
     fn position_3d(

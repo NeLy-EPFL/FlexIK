@@ -3,8 +3,6 @@
 pub mod ffi {
     use std::sync::Arc;
 
-    use nalgebra::{Quaternion, UnitQuaternion};
-
     use crate::body_plan::ffi::KinematicTree;
     use crate::error::ffi::Error;
     use crate::error::invalid_input;
@@ -43,10 +41,12 @@ pub mod ffi {
             self.0.root_quat.into()
         }
 
-        /// Normalizes `root_quat`.
-        pub fn set_root_quat(&mut self, root_quat: Quat) {
+        /// Normalizes `root_quat`. Returns an error if it's zero or not
+        /// finite.
+        pub fn set_root_quat(&mut self, root_quat: Quat) -> Result<(), Box<Error>> {
             let Quat { w, x, y, z } = root_quat;
-            self.0.root_quat = UnitQuaternion::from_quaternion(Quaternion::new(w, x, y, z));
+            self.0.root_quat = flexik_core::quat_from_wxyz([w, x, y, z])?;
+            Ok(())
         }
 
         /// Values of all DOFs (angles in radians for hinges, positions for

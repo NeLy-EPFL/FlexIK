@@ -54,11 +54,12 @@ path = "examples/rust/from_cameras.rs"
 # settings exist to let the optimizer see across boundaries it otherwise can't:
 # `lto = "fat"` across crates (the bindings and benchmarks call into `flexik`
 # as a separate crate), `codegen-units = 1` across compilation units within a
-# crate. Without them, a non-generic function like `Projection::project_to_2d`
-# can't be inlined into callers at all unless it's individually annotated.
+# crate. Without them, a non-generic `flexik` function can't be inlined into
+# another crate's callers at all unless it's annotated `#[inline]`.
 #
-# Deliberately *not* `panic = "abort"`: both binding layers translate Rust
-# panics into Python/C++ exceptions via `catch_unwind`, which abort would break.
+# Deliberately *not* `panic = "abort"`: PyO3 turns Rust panics into Python
+# exceptions (`PanicException`) by unwinding, which abort would break. The C++
+# bindings have no such guard: a panic there aborts the process either way.
 #
 # Profiles are only honored in the workspace root manifest, so this governs
 # every member (`python`, `cpp`, both benchmark crates) too.

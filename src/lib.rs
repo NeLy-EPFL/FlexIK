@@ -16,3 +16,7 @@ pub mod state;
 mod utils;
 
 pub use error::{Error, Result};
+// For the Python and C++ bindings, which are separate crates: they share this
+// check for quaternions given as raw numbers. Rust users pass a `UnitQuaternion`.
+#[doc(hidden)]
+pub use utils::quat_from_wxyz;

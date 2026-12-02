@@ -1,11 +1,11 @@
-use nalgebra::{Quaternion, UnitQuaternion, Vector3};
+use nalgebra::Vector3;
 use numpy::{AllowTypeChange, PyArray1, PyArrayLike1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::body_plan::{KinematicTree, wxyz};
-use crate::{to_vector, vector_to_py};
+use crate::{to_py_err, to_vector, vector_to_py};
 
 /// The pose being solved for.
 ///
@@ -51,7 +51,8 @@ impl State {
     }
 
     /// Rotation of the root joint in world coordinates, as `(w, x, y, z)`.
-    /// Normalized when set. Kept at identity for a fixed-base tree.
+    /// Normalized when set; setting a zero or non-finite quaternion raises
+    /// `ValueError`. Kept at identity for a fixed-base tree.
     #[getter]
     fn root_quat<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f32>>> {
         read_only(vector_to_py(py, &wxyz(&self.inner.root_quat)))
@@ -59,8 +60,8 @@ impl State {
 
     #[setter]
     fn set_root_quat(&mut self, value: PyArrayLike1<'_, f32, AllowTypeChange>) -> PyResult<()> {
-        let [w, x, y, z] = to_vector::<4>(value, "root_quat")?;
-        self.inner.root_quat = UnitQuaternion::from_quaternion(Quaternion::new(w, x, y, z));
+        let wxyz = to_vector::<4>(value, "root_quat")?;
+        self.inner.root_quat = flexik_core::quat_from_wxyz(wxyz).map_err(to_py_err)?;
         Ok(())
     }
 
