@@ -12,7 +12,7 @@ PyTorch is an optional extra, so if you need a specific build (e.g. for your CUD
 ## From local clone
 
 ```sh
-git clone https://github.com/NeLy-EPFL/flexik
+git clone https://github.com/NeLy-EPFL/FlexIK
 ```
 
 === "Rust"
@@ -21,7 +21,7 @@ git clone https://github.com/NeLy-EPFL/flexik
 
     ```toml
     [dependencies]
-    flexik = { path = "../flexik" }
+    flexik = { path = "../FlexIK" }
     ```
 
 === "Python"
@@ -29,7 +29,7 @@ git clone https://github.com/NeLy-EPFL/flexik
     The Python bindings (`python/`) are a [PyO3](https://pyo3.rs)/[maturin](https://www.maturin.rs/) extension module, so they build from source and require a Rust toolchain plus Python >= 3.10.
 
     ```sh
-    cd flexik/python
+    cd FlexIK/python
     pip install maturin  # or use uv etc. if you're in a managed virtual env
     maturin develop --release
 
@@ -45,17 +45,17 @@ git clone https://github.com/NeLy-EPFL/flexik
     The C++ bindings (`cpp/`) are generated from the Rust API by [Diplomat](https://github.com/rust-diplomat/diplomat), so they also build from source and require a Rust toolchain, plus CMake (3.21 or newer) and a C++20 compiler.
 
     ```sh
-    cmake -S flexik/cpp -B flexik/cpp/build -DCMAKE_BUILD_TYPE=Release
-    cmake --build flexik/cpp/build -j
+    cmake -S FlexIK/cpp -B FlexIK/cpp/build -DCMAKE_BUILD_TYPE=Release
+    cmake --build FlexIK/cpp/build -j
 
     # To run unit tests for the C++ bindings:
-    ./flexik/cpp/build/flexik_cpp_tests
+    ./FlexIK/cpp/build/flexik_cpp_tests
     ```
 
     To use FlexIK in your own CMake project, add the bindings' directory and link the `flexik` target, then `#include "flexik.hpp"`. Building it runs `cargo build`, which also generates the headers.
 
     ```cmake
-    add_subdirectory(path/to/flexik/cpp flexik)
+    add_subdirectory(path/to/FlexIK/cpp flexik)
     target_link_libraries(my_app PRIVATE flexik)
     ```
 

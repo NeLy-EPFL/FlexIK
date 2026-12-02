@@ -7,4 +7,4 @@ pip install flexik          # NumPy interface
 pip install "flexik[torch]" # also the PyTorch interface
 ```
 
-See the [documentation](https://nely-epfl.github.io/flexik/) for usage and the [GitHub repository](https://github.com/NeLy-EPFL/flexik) for the source.
+See the [documentation](https://nely-epfl.github.io/FlexIK/) for usage and the [GitHub repository](https://github.com/NeLy-EPFL/FlexIK) for the source.

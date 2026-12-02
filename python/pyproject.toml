@@ -25,9 +25,9 @@ classifiers = [
 torch = ["torch"]
 
 [project.urls]
-Documentation = "https://nely-epfl.github.io/flexik/"
-Repository = "https://github.com/NeLy-EPFL/flexik"
-Issues = "https://github.com/NeLy-EPFL/flexik/issues"
+Documentation = "https://nely-epfl.github.io/FlexIK/"
+Repository = "https://github.com/NeLy-EPFL/FlexIK"
+Issues = "https://github.com/NeLy-EPFL/FlexIK/issues"
 
 [tool.maturin]
 module-name = "flexik"

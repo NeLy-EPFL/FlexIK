@@ -1,6 +1,6 @@
 # Benchmarks
 
-The following results are obtained using an 8-core (16-thread) Intel® Core™ i9-11900K processor. See [`benchmark/README.md`](https://github.com/NeLy-EPFL/flexik/blob/main/benchmark/README.md) to reproduce these results.
+The following results are obtained using an 8-core (16-thread) Intel® Core™ i9-11900K processor. See [`benchmark/README.md`](https://github.com/NeLy-EPFL/FlexIK/blob/main/benchmark/README.md) to reproduce these results.
 
 ## Comparison with other libraries
 

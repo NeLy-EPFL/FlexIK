@@ -4,8 +4,8 @@ description = "Fast and flexible inverse kinematics library"
 version = "0.1.0"
 license = "MIT"
 edition = "2024"
-repository = "https://github.com/NeLy-EPFL/flexik"
-documentation = "https://nely-epfl.github.io/flexik/"
+repository = "https://github.com/NeLy-EPFL/FlexIK"
+documentation = "https://nely-epfl.github.io/FlexIK/"
 keywords = ["inverse-kinematics", "kinematics", "robotics", "pose-estimation", "motion-capture"]
 categories = [
     "science::robotics",
