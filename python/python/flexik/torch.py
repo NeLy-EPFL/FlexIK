@@ -22,6 +22,8 @@ Constraints inherited from `BatchedSolver`:
 - Items whose last Gauss-Newton iteration wasn't positive-definite get a
   zeroed gradient (their forward values are still meaningful; there just
   isn't a usable linearization to differentiate through).
+- A DOF that ends exactly at one of its limits is treated as a constant: no
+  gradient flows through it, and it doesn't couple the other DOFs' gradients.
 """
 
 try:
@@ -35,6 +37,8 @@ except ImportError as e:
         "Install it with `pip install flexik[torch]`, or install PyTorch yourself."
     ) from e
 
+import numpy as np
+
 import flexik
 
 __all__ = ["FlexIKSolve", "SolveIK"]
@@ -42,6 +46,15 @@ __all__ = ["FlexIKSolve", "SolveIK"]
 
 def _to_tensor(array, device, dtype):
     return torch.from_numpy(array).to(device=device, dtype=dtype)
+
+
+def _dof_limits(tree):
+    """`(lower, upper)` float32 arrays of every DOF's limits, in flat DOF order,
+    with `-inf`/`inf` for unbounded DOFs."""
+    unbounded = (-np.inf, np.inf)
+    limits = [dof.limits or unbounded for joint in tree.joints for dof in joint.dofs]
+    lower, upper = np.array(limits, dtype=np.float32).reshape(-1, 2).T
+    return lower, upper
 
 
 class SolveIK(torch.autograd.Function):
@@ -91,11 +104,21 @@ class SolveIK(torch.autograd.Function):
         # The weight the solve actually used for each observation: missing
         # keypoints count as 0, and every weight is multiplied by its joint's
         # `weight_multiplier`. Joints are the last axis in both layouts.
-        joints = batched_solver.kinematic_tree.joints
+        tree = batched_solver.kinematic_tree
         multipliers = torch.tensor(
-            [joint.weight_multiplier for joint in joints], device=device, dtype=dtype
+            [joint.weight_multiplier for joint in tree.joints],
+            device=device,
+            dtype=dtype,
         )
         effective_weights = torch.where(weights > 0, weights, 0) * multipliers
+
+        # State entries free to move, as opposed to DOFs that ended at one of
+        # their limits. The solver clamps to the limit value exactly, so an exact
+        # comparison finds them. Root DOFs have no limits.
+        lower, upper = _dof_limits(tree)
+        at_limit = (result.dof_values == lower) | (result.dof_values == upper)
+        root_free = np.ones((len(at_limit), tree.n_root_dofs), dtype=bool)
+        free = np.concatenate([root_free, ~at_limit], axis=1)
 
         root_quat = _to_tensor(result.root_quat, device, dtype)
         # One entry per observation, in the solve's (and Jacobian rows') order.
@@ -104,6 +127,7 @@ class SolveIK(torch.autograd.Function):
         ctx.jacobian = _to_tensor(result.jacobian, device, dtype)
         ctx.cholesky_l = _to_tensor(result.cholesky_l, device, dtype)
         ctx.cholesky_valid = torch.from_numpy(result.cholesky_valid).to(device=device)
+        ctx.free = torch.from_numpy(free).to(device=device)
         ctx.root_quat = root_quat
 
         return (
@@ -158,7 +182,19 @@ class SolveIK(torch.autograd.Function):
         # `dg/dx ~= -J^T W J - prior_hessian = -jtj`. So `lambda = -mu`, which
         # cancels against the leading `-` in `d(Loss)/dtheta = -lambda^T @
         # dg/dtheta`, leaving a net `+`.
-        mu = torch.cholesky_solve(v.unsqueeze(-1), safe_cholesky_l, upper=False)
+        #
+        # That only holds for free DOFs. A DOF clamped at a limit isn't at a
+        # stationary point (`g != 0` there), and stays at the limit under small
+        # input changes. So it's a constant: drop its row and column from `jtj`
+        # and give it `mu = 0`, by solving `[jtj_FF, 0; 0, I] @ mu = v * free`
+        # (`jtj_FF` is a principal submatrix of a positive-definite matrix, so
+        # it's positive-definite too).
+        free = ctx.free.to(cholesky_l.dtype)  # (batch, state_dim)
+        jtj = safe_cholesky_l @ safe_cholesky_l.mT
+        reduced = jtj * free.unsqueeze(-1) * free.unsqueeze(-2)
+        reduced = reduced + torch.diag_embed(1 - free)
+        reduced_l = torch.linalg.cholesky(reduced)
+        mu = torch.cholesky_solve((v * free).unsqueeze(-1), reduced_l, upper=False)
         mu = mu.squeeze(-1) * valid.unsqueeze(-1).to(mu.dtype)
 
         # d(Loss)/d(obs_pos_k) = weight_k * J_k @ mu, per observation.

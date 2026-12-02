@@ -263,6 +263,7 @@ impl SolverCore {
         for _ in 0..self.config.n_iterations {
             forward_kinematics_unchecked(&mut self.fk, state);
             self.build_normal_equations(state, prev_state, observations);
+            self.hold_dofs_at_limits(state);
             self.solve_normal_equations();
             state.apply_delta(&self.delta);
             if self.has_converged() {
@@ -362,6 +363,29 @@ impl SolverCore {
         let damping = self.config.damping;
         for i in 0..self.jtj.nrows() {
             self.jtj[(i, i)] += damping * self.jtj[(i, i)].max(1.0);
+        }
+    }
+
+    /// Holds every DOF that is at one of its limits and pushed further past it
+    /// (`jtr` is the descent direction) fixed for this step, by turning its row
+    /// and column of `jtj` into the identity's and its `jtr` entry into 0. The
+    /// other DOFs' step then accounts for it staying put. Clamping alone, after
+    /// a step that assumed it could move, would converge the other DOFs to the
+    /// wrong pose: not the optimum within the limits.
+    fn hold_dofs_at_limits(&mut self, state: &State) {
+        let n_root_dofs = self.tree.n_root_dofs();
+        let dofs = state.dof_values.iter().zip(self.tree.dof_limits());
+        for (i, (&value, limits)) in dofs.enumerate() {
+            let Some([min, max]) = *limits else {
+                continue;
+            };
+            let s = n_root_dofs + i;
+            if (value <= min && self.jtr[s] < 0.0) || (value >= max && self.jtr[s] > 0.0) {
+                self.jtj.row_mut(s).fill(0.0);
+                self.jtj.column_mut(s).fill(0.0);
+                self.jtj[(s, s)] = 1.0;
+                self.jtr[s] = 0.0;
+            }
         }
     }
 

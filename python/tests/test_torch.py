@@ -28,22 +28,29 @@ import flexik.torch as qtorch  # noqa: E402
 torch.set_default_dtype(torch.float64)
 
 
-def chain(joint_weight_multipliers=(1, 1, 1, 1)):
+def chain(joint_weight_multipliers=(1, 1, 1, 1), joint2_bend=None):
     """The two-joint chain from tests/test_bindings.py, with the given
-    per-joint `weight_multiplier`s."""
+    per-joint `weight_multiplier`s. If `joint2_bend` is given, `joint2`'s
+    limited DOF is replaced by a fixed rotation of that angle."""
     hinge = flexik.Dof(axis=(0, 0, 1))
     limited = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
     names, dofs = ["root", "joint1", "joint2", "tip"], [[], [hinge], [limited], []]
+    offset_quats = [(1, 0, 0, 0)] * 4
+    if joint2_bend is not None:
+        dofs[2] = []
+        half = joint2_bend / 2
+        offset_quats[2] = (math.cos(half), 0, 0, math.sin(half))
     joints = [
         flexik.Joint(
             name,
             parent=None if i == 0 else i - 1,
             offset_pos=(0, 0, 0) if i == 0 else (1, 0, 0),
+            offset_quat=offset_quat,
             dofs=joint_dofs,
             weight_multiplier=multiplier,
         )
-        for i, (name, joint_dofs, multiplier) in enumerate(
-            zip(names, dofs, joint_weight_multipliers, strict=True)
+        for i, (name, joint_dofs, offset_quat, multiplier) in enumerate(
+            zip(names, dofs, offset_quats, joint_weight_multipliers, strict=True)
         )
     ]
     return flexik.KinematicTree(joints)
@@ -158,6 +165,43 @@ def test_gradcheck_two_cameras():
     # this eps is a comparable perturbation.
     solver = batched_solver(chain())
     assert gradcheck(solver, positions, weights, projections, eps=1e-1)
+
+
+def test_dof_at_limit_acts_as_rigid_joint():
+    """Targets bend `joint2` past its limit of 0.5 in absolute value, so the
+    solve holds it at the limit. Its gradient must then be zero, and every
+    other output's gradient must match a chain whose `joint2` is rigidly bent
+    by that limit.
+
+    Compared against that chain rather than finite differences: an unreachable
+    target leaves a residual, and the backward pass drops the Gauss-Newton
+    second-order term, which is exact only at zero residual. That error (the
+    same with or without limits) would otherwise dominate."""
+    angles = [(0.3, 0.52), (0.2, 0.7), (0.3, -0.53)]
+    weights = torch.ones(1, 4)
+    for target in angles:
+        bend = math.copysign(0.5, target[1])
+        positions = chain_positions([target]).requires_grad_(True)
+        limited = qtorch.SolveIK.apply(batched_solver(chain()), positions, weights)
+        dof_values, root_pos, root_quat = limited
+        assert dof_values[0, 1].item() == bend
+        rigid_solver = batched_solver(chain(joint2_bend=bend))
+        rigid = qtorch.SolveIK.apply(rigid_solver, positions, weights)
+        torch.testing.assert_close(dof_values[:, :1], rigid[0], atol=1e-5, rtol=0)
+
+        # A random linear function of the outputs, with the limited and rigid
+        # chains' shared outputs weighted alike.
+        torch.manual_seed(0)
+        w_dofs, w_pos, w_quat = torch.randn(2), torch.randn(3), torch.randn(4)
+        (grad_limited,) = torch.autograd.grad(
+            (dof_values[0] @ w_dofs + root_pos[0] @ w_pos + root_quat[0] @ w_quat),
+            positions,
+        )
+        (grad_rigid,) = torch.autograd.grad(
+            (rigid[0][0] @ w_dofs[:1] + rigid[1][0] @ w_pos + rigid[2][0] @ w_quat),
+            positions,
+        )
+        torch.testing.assert_close(grad_limited, grad_rigid, atol=1e-4, rtol=0)
 
 
 def test_invalid_item_gets_zero_gradient_not_nan():

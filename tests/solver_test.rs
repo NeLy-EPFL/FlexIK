@@ -2,13 +2,15 @@ mod common;
 
 use std::sync::Arc;
 
-use flexik::body_plan::KinematicTree;
+use flexik::body_plan::{Dof, DofType, KinematicTree};
 use flexik::observation::{KeypointObservation, PinholeCamera, Projection};
 use flexik::solver::{SingleFrameSolver, SolverConfig};
 use flexik::state::State;
 use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector2, Vector3};
 
-use common::{branching_tree, keypoint_positions, max_abs_diff, observations_3d, some_pose};
+use common::{
+    branching_tree, hinge, joint, keypoint_positions, max_abs_diff, observations_3d, some_pose,
+};
 
 /// No early stopping, no priors.
 fn exact_config() -> SolverConfig {
@@ -253,4 +255,53 @@ fn rejects_invalid_configs_and_inputs() {
             .solve(&mut equal_tree_state, &[], false, false)
             .is_ok()
     );
+}
+
+/// A planar chain: free-floating root, a hinge, a second hinge (limited to
+/// `[-0.5, 0.5]`, or replaced by a fixed rotation `bend` if given), and a tip.
+fn planar_chain(bend: Option<f32>) -> Arc<KinematicTree> {
+    let z = Vector3::z();
+    let limited = Dof::new(DofType::Hinge, z, 0.0, Some([-0.5, 0.5]), 1.0);
+    let mut joint2 = joint("joint2", Some(1), [1.0, 0.0, 0.0], vec![limited]);
+    if let Some(bend) = bend {
+        joint2.dofs.clear();
+        joint2.offset_quat = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), bend);
+    }
+    let joints = vec![
+        joint("root", None, [0.0; 3], vec![]),
+        joint("joint1", Some(0), [1.0, 0.0, 0.0], vec![hinge(z)]),
+        joint2,
+        joint("tip", Some(2), [1.0, 0.0, 0.0], vec![]),
+    ];
+    Arc::new(KinematicTree::new(joints, false).unwrap())
+}
+
+#[test]
+fn active_limit_converges_to_constrained_optimum() {
+    // Targets bend joint2 well past its limit, so the best pose within the
+    // limits has it at 0.5, i.e. it's the best pose of the chain with joint2
+    // rigidly bent by 0.5 instead.
+    let limited = planar_chain(None);
+    let mut target = State::neutral_pose(Arc::clone(&limited));
+    target.dof_values = vec![0.3, 1.2];
+    let observations = observations_3d(&target);
+
+    let mut state = State::neutral_pose(Arc::clone(&limited));
+    SingleFrameSolver::new(&limited, &exact_config())
+        .unwrap()
+        .solve(&mut state, &observations, false, false)
+        .unwrap();
+
+    let bent = planar_chain(Some(0.5));
+    let mut expected = State::neutral_pose(Arc::clone(&bent));
+    SingleFrameSolver::new(&bent, &exact_config())
+        .unwrap()
+        .solve(&mut expected, &observations, false, false)
+        .unwrap();
+
+    assert_eq!(state.dof_values[1], 0.5);
+    let (a1, expected_a1) = (state.dof_values[0], expected.dof_values[0]);
+    assert!((a1 - expected_a1).abs() < 1e-4, "{a1} vs {expected_a1}");
+    assert!((state.root_pos - expected.root_pos).norm() < 1e-4);
+    assert!(state.root_quat.angle_to(&expected.root_quat) < 1e-4);
 }
