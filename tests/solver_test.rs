@@ -193,6 +193,20 @@ fn zero_weight_multiplier_ignores_keypoint() {
 }
 
 #[test]
+fn rejects_negative_or_non_finite_weight() {
+    let tree = branching_tree(false);
+    let target = some_pose(&tree);
+    let mut solver = SingleFrameSolver::new(&tree, &exact_config()).unwrap();
+    for weight in [-1.0, f32::NAN, f32::INFINITY] {
+        let mut observations = observations_3d(&target);
+        observations[5].weight = weight;
+        let mut state = State::neutral_pose(Arc::clone(&tree));
+        let result = solver.solve(&mut state, &observations, false, false);
+        assert!(result.is_err(), "weight {weight} was accepted");
+    }
+}
+
+#[test]
 fn root_upright_prior_aligns_body_up_with_world_up() {
     let tree = branching_tree(false);
     let body_up = Vector3::new(0.0, 0.0, 1.0);

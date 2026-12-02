@@ -145,7 +145,8 @@ pub struct KeypointObservation {
     pub position: ObservedPosition,
     /// Multiplied by the joint's
     /// [`weight_multiplier`](crate::body_plan::Joint::weight_multiplier) to
-    /// give the final weight.
+    /// give the final weight. Must be finite and non-negative, or solving
+    /// returns an error.
     pub weight: f32,
 }
 
