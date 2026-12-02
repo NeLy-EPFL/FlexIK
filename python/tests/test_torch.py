@@ -34,30 +34,32 @@ def planar_arm(joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None):
     `joint2` is limited to [-0.5, 0.5]. `joint_weight_multipliers` sets each
     joint's `weight_multiplier`.
 
-    If `joint2_fixed_angle` is given, `joint2` has no DOF and is instead fixed
-    at that angle (via its `offset_quat`). A `joint2` stuck at its limit should
-    behave exactly like an arm with `joint2` fixed at that limit."""
-    hinge = flexik.Dof(axis=(0, 0, 1))
-    hinge_with_limits = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
-    names = ["root", "joint1", "joint2", "tip"]
-    dofs = [[], [hinge], [hinge_with_limits], []]
-    offset_quats = [(1, 0, 0, 0)] * 4
+    If `joint2_fixed_angle` is given, `joint2` instead has no DOF and is rigidly
+    bent at that angle."""
+    joint2 = {"dofs": [flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))]}
     if joint2_fixed_angle is not None:
-        dofs[2] = []
         half = joint2_fixed_angle / 2
-        offset_quats[2] = (math.cos(half), 0, 0, math.sin(half))
+        joint2 = {"offset_quat": (math.cos(half), 0, 0, math.sin(half))}
+    link, multipliers = (1, 0, 0), joint_weight_multipliers
     joints = [
+        flexik.Joint("root", weight_multiplier=multipliers[0]),
         flexik.Joint(
-            name,
-            parent=None if i == 0 else i - 1,
-            offset_pos=(0, 0, 0) if i == 0 else (1, 0, 0),
-            offset_quat=offset_quat,
-            dofs=joint_dofs,
-            weight_multiplier=multiplier,
-        )
-        for i, (name, joint_dofs, offset_quat, multiplier) in enumerate(
-            zip(names, dofs, offset_quats, joint_weight_multipliers, strict=True)
-        )
+            "joint1",
+            parent=0,
+            offset_pos=link,
+            dofs=[flexik.Dof(axis=(0, 0, 1))],
+            weight_multiplier=multipliers[1],
+        ),
+        flexik.Joint(
+            "joint2",
+            parent=1,
+            offset_pos=link,
+            weight_multiplier=multipliers[2],
+            **joint2,
+        ),
+        flexik.Joint(
+            "tip", parent=2, offset_pos=link, weight_multiplier=multipliers[3]
+        ),
     ]
     return flexik.KinematicTree(joints)
 
@@ -175,48 +177,38 @@ def test_gradcheck_two_cameras():
     assert gradcheck(solver, positions, weights, projections, eps=1e-1)
 
 
-def solve_and_differentiate(tree, positions):
+def solve_flat(tree, positions):
     """Solves for one sample observed at `positions` (shape `(1, 4, 3)`, all
-    weights 1). Returns `(dof_values, root_pos, root_quat)` and each one's
-    Jacobian w.r.t. `positions`, from `SolveIK`'s backward pass."""
-
-    def solve(positions):
-        return qtorch.SolveIK.apply(batched_solver(tree), positions, torch.ones(1, 4))
-
-    return solve(positions), torch.autograd.functional.jacobian(solve, positions)
+    weights 1). Returns the DOF values, root position and root quaternion,
+    concatenated into one vector."""
+    outputs = qtorch.SolveIK.apply(batched_solver(tree), positions, torch.ones(1, 4))
+    return torch.cat([output.flatten() for output in outputs])
 
 
-def test_dof_at_limit_acts_as_fixed_joint():
+@pytest.mark.parametrize("joint2_target, joint2_limit", [(0.7, 0.5), (-0.6, -0.5)])
+def test_dof_at_limit_acts_as_fixed_joint(joint2_target, joint2_limit):
     """The observations ask for a `joint2` angle beyond its limit, so the solve
-    holds `joint2` at the limit. A small change to the observations then can't
-    move `joint2`, so the arm must behave exactly like one whose `joint2` is
-    fixed at that angle: same solution, same Jacobians, and a zero Jacobian
-    for `joint2` itself.
+    holds `joint2` at the limit. Small changes to the observations can't move
+    it, so the solution and its Jacobian w.r.t. the observations must match an
+    arm whose `joint2` is rigidly bent at the limit.
 
     Finite differences can't check this: the backward pass drops the
     Gauss-Newton second-order term, which is exact only when the observations
     can be fit perfectly, and here they can't."""
-    for joint2_target, joint2_limit in [(0.7, 0.5), (-0.6, -0.5)]:
-        positions = arm_keypoint_positions([(0.3, joint2_target)])
-        (dofs, pos, quat), (dofs_jac, pos_jac, quat_jac) = solve_and_differentiate(
-            planar_arm(), positions
-        )
-        fixed_arm = planar_arm(joint2_fixed_angle=joint2_limit)
-        (fixed_dofs, fixed_pos, fixed_quat), fixed_jacobians = solve_and_differentiate(
-            fixed_arm, positions
-        )
-        fixed_dofs_jac, fixed_pos_jac, fixed_quat_jac = fixed_jacobians
 
-        assert dofs[0, 1].item() == joint2_limit
-        assert torch.all(dofs_jac[0, 1] == 0)
-        # The arm's DOFs are `(joint1, joint2)`; the fixed arm's are `(joint1,)`.
-        close = functools.partial(torch.testing.assert_close, atol=1e-4, rtol=0)
-        close(dofs[:, :1], fixed_dofs)
-        close(dofs_jac[:, :1], fixed_dofs_jac)
-        close(pos, fixed_pos)
-        close(pos_jac, fixed_pos_jac)
-        close(quat, fixed_quat)
-        close(quat_jac, fixed_quat_jac)
+    def solve_arm(positions):
+        return solve_flat(planar_arm(), positions)
+
+    def solve_fixed_arm(positions):
+        # Insert `joint2`'s angle, a constant, after `joint1`'s.
+        out = solve_flat(planar_arm(joint2_fixed_angle=joint2_limit), positions)
+        return torch.cat([out[:1], torch.tensor([joint2_limit]), out[1:]])
+
+    positions = arm_keypoint_positions([(0.3, joint2_target)])
+    jacobian = torch.autograd.functional.jacobian
+    close = functools.partial(torch.testing.assert_close, atol=1e-4, rtol=0)
+    close(solve_arm(positions), solve_fixed_arm(positions))
+    close(jacobian(solve_arm, positions), jacobian(solve_fixed_arm, positions))
 
 
 def test_mixed_batch_matches_samples_solved_alone():

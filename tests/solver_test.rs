@@ -271,56 +271,40 @@ fn rejects_invalid_configs_and_inputs() {
     );
 }
 
-/// An arm in the xy plane: free-floating `root` -> `joint1` -> `joint2` ->
-/// `tip`, with unit-length links along x. `joint1` and `joint2` each rotate
-/// about z, and `joint2` is limited to `[-0.5, 0.5]`. If `joint2_fixed_angle`
-/// is given, `joint2` has no DOF and is instead fixed at that angle.
-fn planar_arm(joint2_fixed_angle: Option<f32>) -> Arc<KinematicTree> {
+#[test]
+fn dof_at_limit_converges_to_constrained_optimum() {
+    // A fixed-base arm in the xy plane: `root` -> `joint1` -> `joint2` -> `tip`,
+    // with unit-length links along x. Both hinges rotate about z, and `joint2`
+    // is limited to `[-0.5, 0.5]`.
     let z = Vector3::z();
-    let hinge_with_limits = Dof::new(DofType::Hinge, z, 0.0, Some([-0.5, 0.5]), 1.0);
-    let mut joint2 = joint("joint2", Some(1), [1.0, 0.0, 0.0], vec![hinge_with_limits]);
-    if let Some(angle) = joint2_fixed_angle {
-        joint2.dofs.clear();
-        joint2.offset_quat = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), angle);
-    }
+    let limited = Dof::new(DofType::Hinge, z, 0.0, Some([-0.5, 0.5]), 1.0);
     let joints = vec![
         joint("root", None, [0.0; 3], vec![]),
         joint("joint1", Some(0), [1.0, 0.0, 0.0], vec![hinge(z)]),
-        joint2,
+        joint("joint2", Some(1), [1.0, 0.0, 0.0], vec![limited]),
         joint("tip", Some(2), [1.0, 0.0, 0.0], vec![]),
     ];
-    Arc::new(KinematicTree::new(joints, false).unwrap())
-}
+    let arm = Arc::new(KinematicTree::new(joints, true).unwrap());
 
-fn solve_from_neutral(tree: &Arc<KinematicTree>, observations: &[KeypointObservation]) -> State {
-    let mut state = State::neutral_pose(Arc::clone(tree));
-    SingleFrameSolver::new(tree, &exact_config())
-        .unwrap()
-        .solve(&mut state, observations, false, false)
-        .unwrap();
-    state
-}
-
-#[test]
-fn dof_at_limit_acts_as_fixed_joint() {
-    // The observations ask for a `joint2` angle of 1.2, beyond its limit of
-    // 0.5. The best pose within the limits then has `joint2` at 0.5, and
-    // everything else as in the best pose of an arm with `joint2` fixed at 0.5.
-    let arm = planar_arm(None);
+    // Observe only the tip, placed where the pose `(joint1, joint2) = (0.3, 1.2)`
+    // puts it. Seen from `joint1`, the tip of pose `(a1, a2)` lies in direction
+    // `a1 + a2 / 2`, so the target lies in direction 0.9. With `joint2` held at
+    // 0.5, the tip gets closest by pointing the same way: `joint1 = 0.65`.
     let mut target = State::neutral_pose(Arc::clone(&arm));
     target.dof_values = vec![0.3, 1.2];
-    let observations = observations_3d(&target);
+    let tip_pos = keypoint_positions(&target)[3];
+    let observations = [KeypointObservation::position_3d(3, tip_pos, 1.0)];
 
-    let state = solve_from_neutral(&arm, &observations);
-    let fixed_arm_state = solve_from_neutral(&planar_arm(Some(0.5)), &observations);
+    let mut state = State::neutral_pose(Arc::clone(&arm));
+    let mut solver = SingleFrameSolver::new(&arm, &exact_config()).unwrap();
+    solver
+        .solve(&mut state, &observations, false, false)
+        .unwrap();
 
     assert_eq!(state.dof_values[1], 0.5);
-    // The arm's DOFs are `(joint1, joint2)`; the fixed arm's are `(joint1,)`.
-    let (joint1, fixed_joint1) = (state.dof_values[0], fixed_arm_state.dof_values[0]);
     assert!(
-        (joint1 - fixed_joint1).abs() < 1e-4,
-        "{joint1} vs {fixed_joint1}"
+        (state.dof_values[0] - 0.65).abs() < 1e-4,
+        "{}",
+        state.dof_values[0]
     );
-    assert!((state.root_pos - fixed_arm_state.root_pos).norm() < 1e-4);
-    assert!(state.root_quat.angle_to(&fixed_arm_state.root_quat) < 1e-4);
 }
