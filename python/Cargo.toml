@@ -2,6 +2,7 @@
 name = "flexik-python"
 description = "Python bindings for the FlexIK inverse kinematics library"
 version = "0.1.0"
+license = "MIT"
 edition = "2024"
 publish = false
 
@@ -12,5 +13,5 @@ crate-type = ["cdylib"]
 [dependencies]
 flexik_core = { package = "flexik", path = ".." }
 nalgebra = "0.35"
-pyo3 = { version = "0.29", features = ["extension-module"] }
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"] }
 numpy = "0.29.0"

@@ -1,5 +1,14 @@
 # Installation
 
+## Python, from PyPI
+
+```sh
+pip install flexik            # NumPy interface
+pip install "flexik[torch]"   # also the PyTorch interface (flexik.torch)
+```
+
+PyTorch is an optional extra, so if you need a specific build (e.g. for your CUDA version), you can install it yourself first and then use plain `pip install flexik`.
+
 ## From local clone
 
 ```sh
@@ -17,7 +26,7 @@ git clone https://github.com/NeLy-EPFL/flexik
 
 === "Python"
 
-    The Python bindings (`python/`) are a [PyO3](https://pyo3.rs)/[maturin](https://www.maturin.rs/) extension module, so they build from source and require a Rust toolchain plus Python >= 3.8.
+    The Python bindings (`python/`) are a [PyO3](https://pyo3.rs)/[maturin](https://www.maturin.rs/) extension module, so they build from source and require a Rust toolchain plus Python >= 3.10.
 
     ```sh
     cd flexik/python
