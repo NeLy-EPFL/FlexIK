@@ -267,42 +267,44 @@ impl SolverCore {
         with_grad: bool,
         with_fk: bool,
     ) -> SolverResult {
-        let n_iterations = self.config.n_iterations;
-        let mut jacobian = None;
-        let mut cholesky_l = None;
-        for iteration_idx in 0..n_iterations {
+        for _ in 0..self.config.n_iterations {
             forward_kinematics_unchecked(&mut self.fk, state);
             self.build_normal_equations(state, prev_state, observations);
-            let is_positive_definite = self.solve_normal_equations();
-
-            let is_converged = self.has_converged();
-            if with_grad && (is_converged || iteration_idx == n_iterations - 1) {
-                jacobian = Some(self.residual_jacobian(observations));
-                // After an in-place decomposition, `jtj` holds the factor `L`
-                cholesky_l = is_positive_definite.then(|| Cholesky::pack_dirty(self.jtj.clone()));
-            }
-
+            self.solve_normal_equations();
             state.apply_delta(&self.delta);
-            if is_converged {
+            if self.has_converged() {
                 break;
             }
         }
-        // Only reachable with `n_iterations == 0`: linearize at the input pose.
-        if with_grad && jacobian.is_none() {
-            forward_kinematics_unchecked(&mut self.fk, state);
-            jacobian = Some(self.residual_jacobian(observations));
-        }
-        // `keypoint_pos` must match the returned (updated) state, which the
-        // last in-loop FK call predates.
-        if with_fk {
+
+        // Both outputs below are evaluated at the returned state.
+        if with_fk || with_grad {
             forward_kinematics_unchecked(&mut self.fk, state);
         }
+        let keypoint_pos = with_fk.then(|| self.fk.keypoint_positions().to_vec());
+        let (jacobian, cholesky_l) = if with_grad {
+            self.linearize(state, prev_state, observations)
+        } else {
+            (None, None)
+        };
         SolverResult {
             state: state.clone(),
-            keypoint_pos: with_fk.then(|| self.fk.keypoint_positions().to_vec()),
+            keypoint_pos,
             jacobian,
             cholesky_l,
         }
+    }
+
+    #[inline(never)]
+    fn linearize(
+        &mut self,
+        state: &State,
+        prev_state: Option<&State>,
+        observations: &[KeypointObservation],
+    ) -> (Option<DMatrix<f32>>, Option<Cholesky<f32, Dyn>>) {
+        self.build_normal_equations(state, prev_state, observations);
+        let jacobian = self.residual_jacobian(observations);
+        (Some(jacobian), Cholesky::new(self.jtj.clone()))
     }
 
     fn build_normal_equations(
@@ -329,8 +331,14 @@ impl SolverCore {
             match &obs.position {
                 ObservedPosition::Position3D(obs_pos) => {
                     let residual = obs_pos - keypoint_pos;
-                    let (jtj, jtr) = (&mut self.jtj, &mut self.jtr);
-                    accumulate_observation(jacobian_3d, &residual, weight, state_indices, jtj, jtr);
+                    accumulate_observation(
+                        jacobian_3d,
+                        &residual,
+                        weight,
+                        state_indices,
+                        &mut self.jtj,
+                        &mut self.jtr,
+                    );
                 }
                 ObservedPosition::Position2D(obs_pos, projection) => {
                     let (pos_2d, d_pos2d_d_pos3d) = projection.project(&keypoint_pos);
@@ -339,8 +347,14 @@ impl SolverCore {
                         *column_2d = d_pos2d_d_pos3d * column_3d;
                     }
                     let residual = obs_pos - pos_2d;
-                    let (jtj, jtr) = (&mut self.jtj, &mut self.jtr);
-                    accumulate_observation(jacobian_2d, &residual, weight, state_indices, jtj, jtr);
+                    accumulate_observation(
+                        jacobian_2d,
+                        &residual,
+                        weight,
+                        state_indices,
+                        &mut self.jtj,
+                        &mut self.jtr,
+                    );
                 }
             }
         }
@@ -359,9 +373,9 @@ impl SolverCore {
     }
 
     /// Solves the normal equations into `self.delta` via an in-place Cholesky
-    /// decomposition, leaving the factor `L` in `self.jtj`. Returns whether
-    /// `jtj` was positive-definite; if not, `self.delta` is zero (no update).
-    fn solve_normal_equations(&mut self) -> bool {
+    /// decomposition, overwriting `self.jtj`. If `jtj` isn't positive-definite,
+    /// `self.delta` is zero (no update).
+    fn solve_normal_equations(&mut self) {
         // `Cholesky::new` takes the matrix by value, so move `jtj` out and put
         // the factor back afterwards (both without allocating).
         let jtj = std::mem::replace(&mut self.jtj, DMatrix::zeros(0, 0));
@@ -370,7 +384,6 @@ impl SolverCore {
                 self.delta.copy_from(&self.jtr);
                 cholesky.solve_mut(&mut self.delta);
                 self.jtj = cholesky.unpack();
-                true
             }
             None => {
                 // Can happen e.g. when nothing is observed and no prior
@@ -378,19 +391,18 @@ impl SolverCore {
                 let state_dim = self.tree.state_dim();
                 self.jtj = DMatrix::zeros(state_dim, state_dim);
                 self.delta.as_mut_slice().fill(0.0);
-                false
             }
         }
     }
 
     fn has_converged(&self) -> bool {
-        // `delta[..n_position_dofs]` is the root position (empty for a fixed
-        // base); the rest is root rotation and every DOF.
-        let n_position_dofs = self.tree.n_root_dofs().min(3);
-        let max_abs = |values: &[f32]| values.iter().fold(0.0f32, |acc, x| acc.max(x.abs()));
-        let (position, angles) = self.delta.as_slice().split_at(n_position_dofs);
-        max_abs(position) <= self.config.position_tolerance
-            && max_abs(angles) <= self.config.angle_tolerance
+        // `delta` starts with the root position (absent for a fixed base),
+        // followed by angles: the root rotation and every DOF.
+        let n_position_dofs = if self.tree.fixed_base() { 0 } else { 3 };
+        let max_position_step = self.delta.rows_range(..n_position_dofs).amax();
+        let max_angle_step = self.delta.rows_range(n_position_dofs..).amax();
+        max_position_step <= self.config.position_tolerance
+            && max_angle_step <= self.config.angle_tolerance
     }
 
     /// The dense residual Jacobian at the current FK evaluation: one row block

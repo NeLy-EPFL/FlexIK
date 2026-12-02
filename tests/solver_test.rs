@@ -123,8 +123,8 @@ fn residual_jacobian_matches_finite_differences() {
         rows
     };
 
-    // One iteration linearizes at the input pose.
-    let mut solver = SingleFrameSolver::new(&tree, &SolverConfig::new(1, 0.0, 0.0, 1e-6)).unwrap();
+    // Zero iterations linearizes at the input pose.
+    let mut solver = SingleFrameSolver::new(&tree, &SolverConfig::new(0, 0.0, 0.0, 1e-6)).unwrap();
     let result = solver
         .solve(&mut pose.clone(), &observations, true, false)
         .unwrap();
