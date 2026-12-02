@@ -25,7 +25,7 @@ pub enum DofType {
 }
 
 /// A single degree of freedom (DOF) on the kinematic tree.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dof {
     /// Whether this is a hinge or slide DOF.
     pub dof_type: DofType,
@@ -65,7 +65,7 @@ impl Dof {
 
 /// An anatomical joint with any number of hinge and/or slide DOFs. Also serves
 /// as a keypoint: its position is the joint's origin.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Joint {
     /// Joint name. Must be unique within a tree.
     pub name: String,
@@ -117,6 +117,13 @@ pub struct KinematicTree {
     dof_weight_multipliers: Vec<f32>,
     /// Per-joint `Joint::weight_multiplier`.
     joint_weight_multipliers: Vec<f32>,
+}
+
+impl PartialEq for KinematicTree {
+    /// Trees are equal if built from equal inputs; the rest is derived caches.
+    fn eq(&self, other: &Self) -> bool {
+        self.fixed_base == other.fixed_base && self.joints == other.joints
+    }
 }
 
 impl KinematicTree {

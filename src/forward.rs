@@ -13,7 +13,7 @@ use std::sync::Arc;
 use nalgebra::{DMatrix, Isometry3, Translation3, UnitQuaternion, Vector3};
 
 use crate::body_plan::{DofType, KinematicTree};
-use crate::error::{Result, bail};
+use crate::error::Result;
 use crate::state::State;
 
 /// Buffers for [`forward_kinematics`], allocated once per tree and reused
@@ -91,15 +91,10 @@ impl ForwardKinematicsWorkspace {
 
 /// Computes every keypoint's world position for `state` and its Jacobian
 /// w.r.t. the state. Results are read from `workspace`. Returns an error if
-/// `state` doesn't have as many DOFs as the workspace's tree.
+/// `state` isn't built on the workspace's tree or doesn't have one value per
+/// DOF.
 pub fn forward_kinematics(workspace: &mut ForwardKinematicsWorkspace, state: &State) -> Result<()> {
-    if state.dof_values.len() != workspace.kinematic_tree.n_dofs() {
-        bail!(
-            "state has {} DOF values, but the workspace's tree has {} DOFs",
-            state.dof_values.len(),
-            workspace.kinematic_tree.n_dofs()
-        );
-    }
+    state.check_tree(&workspace.kinematic_tree, "workspace")?;
     forward_kinematics_unchecked(workspace, state);
     Ok(())
 }

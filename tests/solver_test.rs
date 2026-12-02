@@ -239,11 +239,18 @@ fn rejects_invalid_configs_and_inputs() {
     let mut state = State::neutral_pose(Arc::clone(&tree));
     let bad_joint = [KeypointObservation::position_3d(6, Vector3::zeros(), 1.0)];
     assert!(solver.solve(&mut state, &bad_joint, false, false).is_err());
+    // Same DOF count, but a fixed base: its root DOFs would be misapplied.
     let mut other_tree_state = State::neutral_pose(fixed);
-    other_tree_state.dof_values.pop();
     assert!(
         solver
             .solve(&mut other_tree_state, &[], false, false)
             .is_err()
+    );
+    // An equal tree built separately (e.g. the same JSON loaded twice) is fine.
+    let mut equal_tree_state = State::neutral_pose(branching_tree(false));
+    assert!(
+        solver
+            .solve(&mut equal_tree_state, &[], false, false)
+            .is_ok()
     );
 }

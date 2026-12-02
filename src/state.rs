@@ -5,6 +5,7 @@ use std::sync::Arc;
 use nalgebra::{DVector, UnitQuaternion, Vector3};
 
 use crate::body_plan::KinematicTree;
+use crate::error::{Result, bail};
 use crate::utils::unit_quat_from_axis_angle_vec;
 
 /// The pose being solved for.
@@ -38,6 +39,25 @@ impl State {
 
     pub fn state_dim(&self) -> usize {
         self.kinematic_tree.state_dim()
+    }
+
+    /// Returns an error unless this state is built on a tree equal to `tree`
+    /// (normally the very same `Arc`) and has one value per DOF of it. Solvers
+    /// and FK use their own tree, but `apply_delta` uses the state's (root DOF
+    /// count, limits), so a mismatch would silently corrupt the result.
+    /// `user` names the caller in the error message, e.g. "solver".
+    pub(crate) fn check_tree(&self, tree: &Arc<KinematicTree>, user: &str) -> Result<()> {
+        if !Arc::ptr_eq(&self.kinematic_tree, tree) && *self.kinematic_tree != **tree {
+            bail!("state is built on a different kinematic tree than the {user}'s");
+        }
+        if self.dof_values.len() != tree.n_dofs() {
+            bail!(
+                "state has {} DOF values, but its tree has {} DOFs",
+                self.dof_values.len(),
+                tree.n_dofs()
+            );
+        }
+        Ok(())
     }
 
     /// Applies a Gauss-Newton step in place, clamping DOFs to their limits.

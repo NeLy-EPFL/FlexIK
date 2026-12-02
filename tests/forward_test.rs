@@ -103,3 +103,10 @@ fn rejects_state_of_wrong_size() {
     state.dof_values.pop();
     assert!(forward_kinematics(&mut workspace, &state).is_err());
 }
+
+#[test]
+fn rejects_state_of_other_tree() {
+    let mut workspace = ForwardKinematicsWorkspace::new(&branching_tree(false));
+    let state = some_pose(&branching_tree(true));
+    assert!(forward_kinematics(&mut workspace, &state).is_err());
+}

@@ -227,14 +227,7 @@ impl SolverCore {
     }
 
     pub fn check_state(&self, state: &State) -> Result<()> {
-        if state.dof_values.len() != self.tree.n_dofs() {
-            bail!(
-                "state has {} DOF values, but the solver's tree has {} DOFs",
-                state.dof_values.len(),
-                self.tree.n_dofs()
-            );
-        }
-        Ok(())
+        state.check_tree(&self.tree, "solver")
     }
 
     pub fn check_observations(&self, observations: &[KeypointObservation]) -> Result<()> {
