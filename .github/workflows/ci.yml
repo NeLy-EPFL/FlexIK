@@ -1,4 +1,4 @@
-name: CI
+name: Test and Lint
 
 on:
   push:
@@ -31,12 +31,17 @@ jobs:
 
   python-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # From `requires-python` in python/pyproject.toml to the newest release.
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: astral-sh/setup-uv@v7
-      - run: uv venv --python 3.12
+      - run: uv venv --python ${{ matrix.python-version }}
       # Each `run:` step is a fresh shell, so .venv/bin has to be persisted
       # via GITHUB_PATH for it to resolve `maturin`/`pytest` by bare name in
       # later steps -- it doesn't happen automatically just by installing
@@ -49,6 +54,9 @@ jobs:
       # in the current or any parent directory" fallback then finds that
       # same one from python/, without needing VIRTUAL_ENV set.
       - run: uv pip install maturin pytest
+      # Without torch, test_torch.py skips itself. The CPU-only build avoids
+      # downloading several GB of CUDA libraries.
+      - run: uv pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: cd python && maturin develop --release
       - run: pytest python/tests/
 
@@ -58,8 +66,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: astral-sh/setup-uv@v7
       - run: cd devtools-pyenv && uv sync
       # ruff.toml at the root covers python/tests/, benchmark/, and
