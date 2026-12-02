@@ -23,7 +23,7 @@ The following video shows FlexIK's solution to two inverse kinematics tasks used
 - **Robotics:** [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset) walking kinematics retargeted to a [Unitree G1](https://www.unitree.com/g1) humanoid robot (greater mismatch expected due to larger difference between robotic and human bodies)
 
 <video style="width: 100%" autoplay loop muted controls>
-  <source src="https://datasets.epfl.ch/nely-public-share/quickik_assets/docs/example_clips.mp4" type="video/mp4">
+  <source src="https://datasets.epfl.ch/nely-public-share/flexik_assets/docs/example_clips.mp4" type="video/mp4">
 </video>
 
 ## What FlexIK does not do

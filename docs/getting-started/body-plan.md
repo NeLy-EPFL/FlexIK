@@ -39,7 +39,7 @@ In FlexIK, joints double as **keypoints**[^1] – the points on the body whose p
 In FlexIK, the body plan is specified in JSON. An example JSON file is as follows.
 
 !!! info "JSON schema"
-    A formal schema of the JSON format is [available here](https://datasets.epfl.ch/nely-public-share/quickik_assets/docs/bodyplan_20260923.schema.json). You can use it for formal [syntax check with your IDE](https://code.visualstudio.com/docs/languages/json).
+    A formal schema of the JSON format is [available here](../schemas/bodyplan_20260923.schema.json). You can use it for formal [syntax check with your IDE](https://code.visualstudio.com/docs/languages/json).
 
 ```json
 {

@@ -9,9 +9,9 @@ Not committed (see `../../.gitignore`) – fetch once into `../assets/g1_raw/`:
 ```sh
 mkdir -p benchmark/assets/g1_raw
 curl -sL -o benchmark/assets/g1_raw/g1_29dof.urdf \
-    "https://datasets.epfl.ch/nely-public-share/quickik_assets/benchmark_data/unitree/g1_29dof.urdf"
+    "https://datasets.epfl.ch/nely-public-share/flexik_assets/benchmark_data/unitree/g1_29dof.urdf"
 curl -sL -o benchmark/assets/g1_raw/walk1_subject1.bvh \
-    "https://datasets.epfl.ch/nely-public-share/quickik_assets/benchmark_data/lafan1/walk1_subject1.bvh"
+    "https://datasets.epfl.ch/nely-public-share/flexik_assets/benchmark_data/lafan1/walk1_subject1.bvh"
 ```
 
 ## Generate

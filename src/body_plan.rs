@@ -397,8 +397,8 @@ impl KinematicTree {
 // =============================================================================
 
 /// Root-level data structure for body plans serialized in JSON (see
-/// `etc/bodyplan_20260923.schema.json`). Unrecognized fields (e.g. an "x-name"
-/// key) are ignored, for JSON self-documentation only.
+/// `docs/schemas/bodyplan_20260923.schema.json`). Unrecognized fields (e.g.
+/// an "x-name" key) are ignored, for JSON self-documentation only.
 #[derive(Deserialize)]
 struct BodyPlanSpec {
     #[serde(default)]
