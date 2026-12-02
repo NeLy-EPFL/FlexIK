@@ -9,7 +9,7 @@ Pinocchio has no built-in general-purpose IK solver, so this script:
      API (no URDF), generalizing `poc_one_leg.py` to all 6 legs. See
      `build_full_model` below.
   2. Implements its own Gauss-Newton/Levenberg-Marquardt IK loop on top of
-     `pin.computeJointJacobians`/`pin.getFrameJacobian`, matching FlexIK's
+     `pin.computeJointJacobians`, matching FlexIK's
      own solver (`src/solver.rs`) as closely as possible: position-only 3-row
      residuals per keypoint, LM diagonal damping, the same DOF neutral and
      smoothness priors as FlexIK's benchmarks (which use the examples'
@@ -34,6 +34,7 @@ import json
 import multiprocessing
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import pinocchio as pin
@@ -91,6 +92,26 @@ def _axis_to_joint(axis):
     return _AXIS_JOINTS[idx](), sign
 
 
+class Keypoints(NamedTuple):
+    """The keypoints' operational frames, plus what's needed to compute all
+    their Jacobians at once in `solve_ik`."""
+
+    frame_ids: list[int]
+    # (n_keypoints, 1, nv): 1 where velocity index j moves keypoint k (j is in
+    # the support of k's parent joint), else 0.
+    support_mask: np.ndarray
+
+    @classmethod
+    def from_model(cls, model, frame_ids):
+        mask = np.zeros((len(frame_ids), 1, model.nv))
+        for k, fid in enumerate(frame_ids):
+            for joint_id in model.supports[model.frames[fid].parentJoint]:
+                joint = model.joints[joint_id]
+                if joint.nv > 0:  # skips the universe joint
+                    mask[k, 0, joint.idx_v : joint.idx_v + joint.nv] = 1.0
+        return cls(list(frame_ids), mask)
+
+
 def build_full_model(body_plan_path):
     """Builds the full root + limb-chain Pinocchio model from the JSON body
     plan (a free-flyer root plus one chain of single-DOF revolute joints per
@@ -99,10 +120,9 @@ def build_full_model(body_plan_path):
 
     Returns:
         model: the `pin.Model`.
-        keypoint_frame_ids: list of operational-frame ids, one per non-root
-            body-plan joint node, in the same order as the matching fixtures
-            file's `leg_joint_names` / `target_ego` - verified by an
-            assertion in the caller.
+        keypoints: the `Keypoints`, one per non-root body-plan joint node, in
+            the same order as the matching fixtures file's `leg_joint_names` /
+            `target_ego` - verified by an assertion in the caller.
         q_neutral: `model.nq`-sized neutral configuration (root at the
             origin/identity orientation, each DOF at its own JSON
             `neutral`, sign-adjusted per `_axis_to_joint`).
@@ -180,7 +200,8 @@ def build_full_model(body_plan_path):
     q_neutral = pin.neutral(model)
     q_neutral[7:] = dof_neutral_pin
 
-    return model, keypoint_frame_ids, q_neutral, dof_signs, dof_names
+    keypoints = Keypoints.from_model(model, keypoint_frame_ids)
+    return model, keypoints, q_neutral, dof_signs, dof_names
 
 
 # -----------------------------------------------------------------------------
@@ -189,7 +210,7 @@ def build_full_model(body_plan_path):
 def solve_ik(
     model,
     data,
-    keypoint_frame_ids,
+    keypoints,
     target,
     q0,
     neutral_q,
@@ -199,7 +220,7 @@ def solve_ik(
 ):
     """Runs up to `N_ITERATIONS` Gauss-Newton steps from `q0` toward `target`
     (an (n_keypoints, 3) array of world positions, one per
-    `keypoint_frame_ids` entry - the thorax has no residual term, matching
+    `keypoints.frame_ids` entry - the thorax has no residual term, matching
     FlexIK's `Missing` convention for the root keypoint).
 
     Like FlexIK's DOF priors, `prior_weight` pulls the leg DOFs toward
@@ -220,15 +241,19 @@ def solve_ik(
         pin.computeJointJacobians(model, data, q)
         pin.updateFramePlacements(model, data)
 
-        jtj = np.zeros((nv, nv))
-        jtr = np.zeros(nv)
-        for k, fid in enumerate(keypoint_frame_ids):
-            residual = target[k] - data.oMf[fid].translation
-            jac = pin.getFrameJacobian(
-                model, data, fid, pin.ReferenceFrame.LOCAL_WORLD_ALIGNED
-            )[:3, :]
-            jtj += jac.T @ jac
-            jtr += jac.T @ residual
+        # All keypoints' position Jacobians at once, rather than one
+        # `pin.getFrameJacobian` call per keypoint (whose Python call overhead
+        # would dominate). `data.J` holds every joint's world-frame Jacobian,
+        # i.e. the spatial velocity at the world origin, so a keypoint at `p`
+        # moves with linear velocity `v + w x p`, restricted to the joints
+        # that move it. Equal to `getFrameJacobian(..., LOCAL_WORLD_ALIGNED)`.
+        points = np.array([data.oMf[fid].translation for fid in keypoints.frame_ids])
+        lin, ang = data.J[:3], data.J[3:]
+        cross = np.cross(ang.T[None], points[:, None, :]).transpose(0, 2, 1)
+        jac = ((lin[None] + cross) * keypoints.support_mask).reshape(-1, nv)
+        residual = (target - points).reshape(-1)
+        jtj = jac.T @ jac
+        jtr = jac.T @ residual
 
         # DOF neutral and smoothness priors on the leg DOFs only (not the
         # root), matching src/priors.rs.
@@ -263,7 +288,7 @@ def solve_ik(
 # Correctness cross-check (mirrors bench.py's run_correctness, abbreviated).
 # -----------------------------------------------------------------------------
 def run_correctness(
-    model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtures, prior_weight
+    model, data, keypoints, q_neutral, dof_signs, fixtures, prior_weight
 ):
     print("== Synthetic exact-fit frames (bug hunt) ==")
     print(f"{'frame':>6} {'kpt rms':>16} {'kpt max':>16} {'angle err deg':>18}")
@@ -279,12 +304,12 @@ def run_correctness(
             ]
         )
 
-        q = solve_ik(
-            model, data, keypoint_frame_ids, target, q_neutral, q_neutral, prior_weight
-        )
+        q = solve_ik(model, data, keypoints, target, q_neutral, q_neutral, prior_weight)
         pin.forwardKinematics(model, data, q)
         pin.updateFramePlacements(model, data)
-        solved_pts = np.array([data.oMf[fid].translation for fid in keypoint_frame_ids])
+        solved_pts = np.array(
+            [data.oMf[fid].translation for fid in keypoints.frame_ids]
+        )
         residual = np.linalg.norm(solved_pts - target, axis=1)
 
         solved_angles_json = dof_signs * q[7:]
@@ -330,7 +355,7 @@ def summarize(label, samples_sec):
 def solve_sequence(
     model,
     data,
-    keypoint_frame_ids,
+    keypoints,
     q_neutral,
     prior_weight,
     targets,
@@ -347,7 +372,7 @@ def solve_sequence(
         q = solve_ik(
             model,
             data,
-            keypoint_frame_ids,
+            keypoints,
             target,
             q,
             q_neutral,
@@ -363,7 +388,7 @@ def solve_sequence(
 def bench_single_thread_sequence(
     model,
     data,
-    keypoint_frame_ids,
+    keypoints,
     q_neutral,
     prior_weight,
     targets,
@@ -372,7 +397,7 @@ def bench_single_thread_sequence(
     """Times one warm-started sequence solve after an untimed warm-up pass.
     Returns one sample per frame, in seconds: both the single-frame latency and
     the single-thread throughput come from these."""
-    args = (model, data, keypoint_frame_ids, q_neutral, prior_weight, targets)
+    args = (model, data, keypoints, q_neutral, prior_weight, targets)
     solve_sequence(*args, disable_early_stop)
     samples = []
     solve_sequence(*args, disable_early_stop, samples)
@@ -394,10 +419,10 @@ _worker_state = {}
 
 
 def _init_worker(body_plan_path, prior_weight):
-    model, keypoint_frame_ids, q_neutral, _, _ = build_full_model(body_plan_path)
+    model, keypoints, q_neutral, _, _ = build_full_model(body_plan_path)
     _worker_state["model"] = model
     _worker_state["data"] = model.createData()
-    _worker_state["keypoint_frame_ids"] = keypoint_frame_ids
+    _worker_state["keypoints"] = keypoints
     _worker_state["q_neutral"] = q_neutral
     _worker_state["prior_weight"] = prior_weight
 
@@ -407,7 +432,7 @@ def _solve_chunk(chunk_targets):
     solve_sequence(
         _worker_state["model"],
         _worker_state["data"],
-        _worker_state["keypoint_frame_ids"],
+        _worker_state["keypoints"],
         _worker_state["q_neutral"],
         _worker_state["prior_weight"],
         chunk_targets,
@@ -451,8 +476,8 @@ def write_results_json(
             "Pinocchio has no built-in IK solver; this benchmarks a hand-written "
             "Gauss-Newton/LM loop (position-only residuals, LM damping, DOF "
             "neutral and smoothness priors, early stopping) on top of "
-            "pin.computeJointJacobians/"
-            "getFrameJacobian, matching FlexIK's SolverConfig::default() math "
+            "pin.computeJointJacobians, with all keypoint Jacobians computed "
+            "at once in numpy, matching FlexIK's SolverConfig::default() math "
             "shape. 'multi-thread' throughput uses multiprocessing (8 separate "
             "processes), not an in-process thread pool, since Python's GIL "
             "prevents real multi-threaded parallelism for CPU-bound numpy/"
@@ -470,7 +495,7 @@ def run_performance(
     body_plan_path,
     model,
     data,
-    keypoint_frame_ids,
+    keypoints,
     q_neutral,
     fixtures,
     prior_weight,
@@ -485,7 +510,7 @@ def run_performance(
         "-- single-frame latency and single-thread throughput (native-rate frames, "
         "warm-started) --"
     )
-    args = (model, data, keypoint_frame_ids, q_neutral, prior_weight)
+    args = (model, data, keypoints, q_neutral, prior_weight)
     latency = summarize(
         "solve_ik() (warm-started)",
         bench_single_thread_sequence(*args, single_thread_targets),
@@ -543,7 +568,7 @@ if __name__ == "__main__":
             f"joint order must match {fixtures_path.name}'s leg_joint_names for target_ego indexing to line up"
         )
 
-        model, keypoint_frame_ids, q_neutral, dof_signs, dof_names = build_full_model(
+        model, keypoints, q_neutral, dof_signs, dof_names = build_full_model(
             body_plan_path
         )
         data = model.createData()
@@ -552,7 +577,7 @@ if __name__ == "__main__":
         run_correctness(
             model,
             data,
-            keypoint_frame_ids,
+            keypoints,
             q_neutral,
             dof_signs,
             fixtures,
@@ -563,7 +588,7 @@ if __name__ == "__main__":
             body_plan_path,
             model,
             data,
-            keypoint_frame_ids,
+            keypoints,
             q_neutral,
             fixtures,
             prior_weight,
