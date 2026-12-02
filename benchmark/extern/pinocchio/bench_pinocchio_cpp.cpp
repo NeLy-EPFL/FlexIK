@@ -6,10 +6,10 @@
 // ../../plot/results/pinocchio.json / bench_pinocchio.py's README.md section
 // for the Python numbers and this file's README.md section for the C++ ones.
 //
-// Modeling notes (identical to bench_pinocchio.py -- see its README.md
+// Modeling notes (identical to bench_pinocchio.py - see its README.md
 // section for the full write-up):
 //   - Thorax root: `pinocchio::JointModelFreeFlyer` (translation + unit
-//     quaternion, nq=7/nv=6) -- unlike RBDL, Pinocchio's floating-base joint
+//     quaternion, nq=7/nv=6) - unlike RBDL, Pinocchio's floating-base joint
 //     works fine with its own IK-style Newton step (there's no built-in IK
 //     solver to trip over the RBDL bug this benchmark hit).
 //   - Each named JSON joint's N scalar DOFs become N chained single-DOF
@@ -53,7 +53,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// Gauss-Newton/LM config -- literally FlexIK's own SolverConfig::default()
+// Gauss-Newton/LM config - literally FlexIK's own SolverConfig::default()
 // values (src/solver.rs), matching every other benchmark in this repo.
 constexpr int kNIterations = 10;
 constexpr double kDamping = 1e-6;
@@ -171,7 +171,7 @@ FullModel build_full_model(const std::vector<JointNode> &nodes) {
 
     // One single-DOF revolute joint per scalar DOF; only the first carries
     // the translational offset from the parent keypoint, the rest are
-    // collocated (identity placement) -- same convention as bench_rbdl.cpp.
+    // collocated (identity placement) - same convention as bench_rbdl.cpp.
     pin::JointIndex current_parent = parent_id;
     pin::SE3 placement = offset;
     pin::JointIndex last_joint_id = parent_id;
@@ -203,7 +203,7 @@ FullModel build_full_model(const std::vector<JointNode> &nodes) {
 
 // -----------------------------------------------------------------------
 // Fixtures (assets/fixtures.json): target_ego arrays, one per synthetic /
-// native-rate frame, 30 keypoints each -- same order as keypoint_frame_ids
+// native-rate frame, 30 keypoints each - same order as keypoint_frame_ids
 // (both derived from the same JSON joint order).
 std::vector<Eigen::Vector3d> to_targets(const Json &target_ego) {
   std::vector<Eigen::Vector3d> out;
@@ -216,7 +216,7 @@ std::vector<Eigen::Vector3d> to_targets(const Json &target_ego) {
 // `solve_ik` line for line (position-only residuals, neutral-pose prior on
 // leg DOFs, LM diagonal damping, pinocchio::integrate for the update).
 // `Scratch` holds reusable Eigen buffers so a solve does no heap allocation
-// beyond what Pinocchio's own algorithms need -- this is what a real C++
+// beyond what Pinocchio's own algorithms need - this is what a real C++
 // implementation would do, unlike the Python version's per-iteration
 // np.zeros() allocations.
 struct Scratch {
@@ -244,7 +244,7 @@ Eigen::VectorXd solve_ik(const pin::Model &model, pin::Data &data, const std::ve
       Eigen::Vector3d residual = target[k] - data.oMf[fid].translation();
       s.J.setZero();
       // This per-frame extraction dominates the loop's cost (see README.md's
-      // "Native C++ benchmark" section) -- more than the rest of the
+      // "Native C++ benchmark" section) - more than the rest of the
       // iteration (Eigen bookkeeping + QR solve) combined.
       pin::getFrameJacobian(model, data, fid, pin::LOCAL_WORLD_ALIGNED, s.J);
       auto jac_pos = s.J.topRows<3>();
@@ -277,7 +277,7 @@ Eigen::VectorXd solve_ik(const pin::Model &model, pin::Data &data, const std::ve
 // -----------------------------------------------------------------------
 // Correctness sanity check (quick, not the main deliverable): residual
 // rms/max over all 30 keypoints for each synthetic_frames entry, solved
-// cold from neutral -- mirrors bench_rbdl.cpp's run_correctness.
+// cold from neutral - mirrors bench_rbdl.cpp's run_correctness.
 void run_correctness(const pin::Model &model, pin::Data &data, const std::vector<pin::FrameIndex> &keypoint_frame_ids,
                       const Eigen::VectorXd &q_neutral, Scratch &scratch, const Json &fixtures) {
   std::printf("== Synthetic exact-fit frames (cold from neutral) ==\n");
@@ -316,7 +316,7 @@ double summarize(const std::string &label, std::vector<double> samples_us) {
 }
 
 // -----------------------------------------------------------------------
-// Metric 1: single_frame_latency_us -- fresh neutral-pose solve against the
+// Metric 1: single_frame_latency_us - fresh neutral-pose solve against the
 // fixed synthetic_frames[0] target every call, no warm start.
 std::vector<double> bench_single_frame_latency(const pin::Model &model, pin::Data &data,
                                                 const std::vector<pin::FrameIndex> &keypoint_frame_ids,
@@ -337,7 +337,7 @@ std::vector<double> bench_single_frame_latency(const pin::Model &model, pin::Dat
 }
 
 // -----------------------------------------------------------------------
-// Metric 2: single_thread_throughput_fps -- warm-started sequential solve
+// Metric 2: single_thread_throughput_fps - warm-started sequential solve
 // over the 300-frame native-rate fixture (frame i seeded from frame i-1's
 // solution).
 std::vector<double> bench_sequence(const pin::Model &model, pin::Data &data,
@@ -359,7 +359,7 @@ std::vector<double> bench_sequence(const pin::Model &model, pin::Data &data,
 }
 
 // -----------------------------------------------------------------------
-// Metric 3: multi_thread_throughput_fps -- a longer tiled sequence split
+// Metric 3: multi_thread_throughput_fps - a longer tiled sequence split
 // into kNThreads contiguous, roughly-equal chunks, each solved on its own
 // std::thread: warm-started within the chunk, cold (neutral pose) at the
 // chunk's start. The Model is built once and shared read-only across
@@ -369,7 +369,7 @@ constexpr size_t kNThreads = 8;
 constexpr size_t kSegmentLen = 200;  // matches bench_rbdl.cpp's per-segment frame count
 constexpr size_t kTiledLen = kSegmentLen * kNThreads;
 // Frame count for the single-thread sequence-throughput metric, tiled from
-// the 300-frame native-rate fixture -- larger than the multi-thread metric's
+// the 300-frame native-rate fixture - larger than the multi-thread metric's
 // per-worker segment since this one has no worker count to divide by.
 constexpr size_t kSingleThreadNFrames = 1000;
 
@@ -428,13 +428,13 @@ void write_results_json(const std::string &body, double single_frame_latency_us,
          "pinocchio.json and rbdl.json, but with the Gauss-Newton outer loop (building the "
          "normal-equations matrix, the linear solve, LM damping, the neutral-pose prior, "
          "pin.integrate) done in Eigen instead of Python/numpy, to measure Pinocchio's own C++ speed "
-         "without Python overhead. Still slower than RBDL's native C++ numbers on this workload -- "
+         "without Python overhead. Still slower than RBDL's native C++ numbers on this workload - "
          "most of the gap is Pinocchio's per-frame getFrameJacobian API cost (30 separate extractions "
          "per iteration, one per tracked keypoint), not a Python-vs-C++ artifact; see README.md's "
          "Native C++ benchmark section. multi_thread_throughput_fps uses the same simple "
          "contiguous-chunking scheme as bench_rbdl.cpp (8 std::thread workers, each with its own "
          "Data, warm-started within its chunk and cold at the chunk's start, sharing one read-only "
-         "Model), not an in-process thread pool -- comparable in spirit to rbdl.json's multi-thread "
+         "Model), not an in-process thread pool - comparable in spirit to rbdl.json's multi-thread "
          "metric, unlike pinocchio.json's multiprocessing-based one.\"\n"
       << "}\n";
 }
@@ -478,7 +478,7 @@ int main() {
         "solve_ik() (cold)", bench_single_frame_latency(fm.model, data, fm.keypoint_frame_ids, fm.q_neutral, target,
                                                           scratch, 10000, 500));
 
-    // Early stop disabled, so every call runs the full kNIterations -- the
+    // Early stop disabled, so every call runs the full kNIterations - the
     // worst case if a frame never converges early.
     std::printf("\n-- single-frame time (latency), early stop disabled (%d iterations) --\n", kNIterations);
     double single_frame_latency_max_us = summarize(

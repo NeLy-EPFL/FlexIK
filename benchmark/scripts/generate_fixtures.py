@@ -19,7 +19,7 @@ Produces two files under `benchmark/assets/`:
       solved reconstruction on the same targets, for a cross-solver check.
       Sparsely sampled (every 30th recorded frame, ~91ms apart) since this is
       meant to cover a diverse spread of poses for the correctness check, not
-      to simulate continuous tracking -- do not use this for a warm-start
+      to simulate continuous tracking - do not use this for a warm-start
       *performance* benchmark, it understates how warm "warm start" is in
       real continuous use (see `native_rate_frames` instead).
     - "native rate" frames: a *contiguous* run of consecutive recorded frames
@@ -275,7 +275,7 @@ def main():
                 "target_ego/flygym_ik_reconstructed_ego list one [x,y,z] per leg "
                 "joint, in the same order as this bodyplan's joints[1:] (i.e. "
                 "excluding the free-floating 'thorax' root, which has no mocap "
-                "keypoint of its own -- feed it Missing)."
+                "keypoint of its own - feed it Missing)."
             ),
         },
         "leg_joint_names": leg_joint_names,

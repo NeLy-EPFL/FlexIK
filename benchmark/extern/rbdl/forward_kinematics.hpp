@@ -1,6 +1,6 @@
 // An independent forward-kinematics replica, computed directly from the JSON
 // body plan (not calling into FlexIK at all), mirroring
-// scripts/bench_python.py's own `forward_kinematics()` -- used to cross-check
+// scripts/bench_python.py's own `forward_kinematics()` - used to cross-check
 // the C++ bindings' solved `State`, since FK isn't exposed to C++ (same as
 // Python; see cpp/src/lib.rs's module docs).
 

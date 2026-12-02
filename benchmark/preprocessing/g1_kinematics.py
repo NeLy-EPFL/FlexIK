@@ -13,7 +13,7 @@ before-child order,
                                                          # comment)
 
 Used to generate G1's synthetic exact-fit frames (from self-sampled angles)
--- see `lafan1_bvh.py` for the raw motion capture's own from-scratch FK,
+- see `lafan1_bvh.py` for the raw motion capture's own from-scratch FK,
 used to turn *its* joint angles into `target_ego` keypoint positions.
 
 This is a from-scratch reimplementation (does not call into FlexIK), same

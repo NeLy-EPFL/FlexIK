@@ -73,7 +73,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Optional human-readable label for this DOF, purely for the body plan's own readability -- ignored by the parser."
+          "description": "Optional human-readable label for this DOF, purely for the body plan's own readability - ignored by the parser."
         },
         "type": {
           "type": "string",

@@ -80,7 +80,7 @@ OBSERVATION_LABELS = {"3d": "3D", "xyview": "2D (XY view)"}
 OBSERVATION_COLORS = {"3d": NEUROMECHFLY_COLOR, "xyview": G1_COLOR}
 
 TEXT_NUMBER_FONTSIZE = 8
-# 2 touching bars, 3D on top -- same BAR_HEIGHT as plot_comparison.py's own
+# 2 touching bars, 3D on top - same BAR_HEIGHT as plot_comparison.py's own
 # bars, so the two charts' bars read at the same visual thickness.
 BAR_Y = {"3d": BAR_HEIGHT / 2, "xyview": -BAR_HEIGHT / 2}
 
@@ -150,7 +150,7 @@ def draw_metric_panel(ax, results, metric):
         )[0]
         # format_value's small_unit fallback expects its value already in
         # `unit`-scale (so it knows whether to convert back down to
-        # small_unit) -- pass the scaled `value`, not the raw r[key].
+        # small_unit) - pass the scaled `value`, not the raw r[key].
         ax.annotate(
             format_value(value, unit, small_unit),
             (bar.get_width(), bar.get_y() + bar.get_height() / 2),
@@ -189,7 +189,7 @@ def draw_error_kde(ax, errors):
         color = OBSERVATION_COLORS[obs]
         ax.plot(x, density, color=color, linewidth=2, zorder=3)
         ax.fill_between(x, density, color=color, alpha=0.2, zorder=2)
-        # Rug ticks for the actual per-frame values underneath the curves --
+        # Rug ticks for the actual per-frame values underneath the curves -
         # honest about n being small (one point per real mocap frame).
         ax.plot(
             values,
@@ -223,7 +223,7 @@ def plot_chart(results, errors):
         from matplotlib.patches import Patch
     except ImportError:
         print(
-            "\n(matplotlib not installed -- skipping chart; the table above is still complete)"
+            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
         )
         return
 
@@ -265,10 +265,10 @@ def plot_chart(results, errors):
 if __name__ == "__main__":
     results = load_perf_results()
     errors = load_errors()
-    print("=== FlexIK 2D (XY view) vs. 3D -- NeuroMechFly, Rust ===")
+    print("=== FlexIK 2D (XY view) vs. 3D - NeuroMechFly, Rust ===")
     print_table(results)
     if errors is None:
         print(
-            f"\n(no {RESULTS_DIR / f'errors-{BODY}.json'} found -- skipping error-distribution panel)"
+            f"\n(no {RESULTS_DIR / f'errors-{BODY}.json'} found - skipping error-distribution panel)"
         )
     plot_chart(results, errors)

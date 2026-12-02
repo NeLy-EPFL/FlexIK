@@ -1,10 +1,10 @@
 """Griffe extension recovering PyO3 constructor signatures.
 
 PyO3 classes (e.g. `flexik.Solver`) expose their constructor via
-`__new__`, not `__init__` -- the real signature only shows up on the class
+`__new__`, not `__init__` - the real signature only shows up on the class
 object itself (what `inspect.signature(cls)` reads from `__text_signature__`).
 Griffe's dynamic inspector only ever looks for `__init__` when building a
-class's constructor, so it never recovers this -- see
+class's constructor, so it never recovers this - see
 https://github.com/mkdocstrings/griffe/issues/320. This extension fills the
 gap: for any inspected class with no usable `__init__`, it synthesizes one
 from `inspect.signature(runtime_class)`.
