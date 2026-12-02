@@ -4,6 +4,15 @@ description = "Fast and flexible inverse kinematics library"
 version = "0.1.0"
 license = "MIT"
 edition = "2024"
+repository = "https://github.com/NeLy-EPFL/flexik"
+documentation = "https://nely-epfl.github.io/flexik/"
+keywords = ["inverse-kinematics", "kinematics", "robotics", "pose-estimation", "motion-capture"]
+categories = [
+    "science::robotics",
+    "science::computational-biology",
+    "science::neuroscience",
+    "mathematics",
+]
 # Only the library itself goes into the published crate and the Python sdist
 # (which bundles this crate as a path dependency).
 include = ["/src/**", "/LICENSE", "/README.md"]

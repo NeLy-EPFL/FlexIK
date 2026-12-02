@@ -3,6 +3,7 @@ name = "flexik-python"
 description = "Python bindings for the FlexIK inverse kinematics library"
 version = "0.1.0"
 license = "MIT"
+repository = "https://github.com/NeLy-EPFL/flexik"
 edition = "2024"
 publish = false
 

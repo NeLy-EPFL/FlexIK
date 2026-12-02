@@ -1,6 +1,6 @@
 # FlexIK
 
-FlexIK is a fast inverse kinematics library written in Rust, with Python and C++ bindings.
+FlexIK is a fast and flexible inverse kinematics library. It fits a kinematic model of a human, animal or robot to keypoints tracked by motion capture or pose estimation (in 3D, or in 2D from one or more cameras), giving you the model's joint angles and body position and orientation. It's written in Rust, with Python and C++ bindings.
 
 For users: see [**Documentation**](https://nely-epfl.github.io/flexik/).
 
