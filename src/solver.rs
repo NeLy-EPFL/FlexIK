@@ -172,9 +172,8 @@ pub struct SolverResult {
     /// Residual Jacobian `(n_rows, state_dim)`: one row block per observation,
     /// in the frame's input order, 3 rows for a 3D observation and 2 for a 2D
     /// one (already mapped through its projection). Weight-0 observations get
-    /// rows too. Linearized at the pose just before the last iteration's
-    /// update, which is small at convergence. `Some` if and only if the solve
-    /// had `with_grad: true`.
+    /// rows too. Evaluated at the returned `state`. `Some` if and only if the
+    /// solve had `with_grad: true`.
     pub jacobian: Option<DMatrix<f32>>,
     /// Cholesky factorization of the normal-equations matrix (priors and
     /// damping included) at the same linearization as `jacobian`. `Some` if

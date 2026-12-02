@@ -157,8 +157,7 @@ impl SolverResult {
     /// Residual Jacobian `(n_rows, state_dim)`: one row block per observation,
     /// in the frame's input order, 3 rows for a 3D observation and 2 for a 2D
     /// one (already mapped through its projection). Weight-0 observations get
-    /// rows too. Linearized at the pose just before the last iteration's
-    /// update, which is small at convergence. `None` unless the solve had
+    /// rows too. Evaluated at the returned `state`. `None` unless the solve had
     /// `with_grad=True`.
     #[getter]
     fn jacobian<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f32>>> {
