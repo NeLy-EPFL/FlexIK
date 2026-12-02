@@ -187,7 +187,11 @@ impl SolverResult {
     /// Lower-triangular Cholesky factor `L` `(state_dim, state_dim)` of the
     /// normal-equations matrix (priors and damping included) at the same
     /// linearization as `jacobian`. `None` unless the solve had
-    /// `with_grad=True` and that matrix was positive-definite.
+    /// `with_grad=True` and that matrix was positive-definite. It covers every
+    /// DOF, including those at one of their limits. For implicit
+    /// differentiation, treat those as constants (drop their rows and columns)
+    /// as `flexik.torch` does, since they don't move when the observations
+    /// change slightly.
     #[getter]
     fn cholesky_l<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f32>>> {
         let cholesky = self.inner.cholesky_l.as_ref();

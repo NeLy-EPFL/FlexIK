@@ -152,7 +152,11 @@ pub mod ffi {
         /// Row-major `(state_dim, state_dim)` lower-triangular Cholesky factor
         /// `L` of the normal-equations matrix (priors and damping included) at
         /// the same linearization as `jacobian()`. None unless the solve had
-        /// `with_grad = true` and that matrix was positive-definite.
+        /// `with_grad = true` and that matrix was positive-definite. It covers
+        /// every DOF, including those at one of their limits. For implicit
+        /// differentiation, treat those as constants (drop their rows and
+        /// columns), since they don't move when the observations change
+        /// slightly.
         pub fn cholesky_l<'a>(&'a self) -> Option<&'a [f32]> {
             self.cholesky_l.as_deref()
         }

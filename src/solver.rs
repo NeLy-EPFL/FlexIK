@@ -211,7 +211,10 @@ pub struct SolverResult {
     /// Cholesky factorization of the normal-equations matrix (priors and
     /// damping included) at the same linearization as `jacobian`. `Some` if
     /// and only if the solve had `with_grad: true` and that matrix was
-    /// positive-definite.
+    /// positive-definite. It covers every DOF, including those at one of
+    /// their limits. For implicit differentiation, treat those as constants
+    /// (drop their rows and columns) as `flexik.torch` does, since they don't
+    /// move when the observations change slightly.
     pub cholesky_l: Option<Cholesky<f32, Dyn>>,
 }
 
