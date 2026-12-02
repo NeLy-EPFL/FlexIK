@@ -261,13 +261,18 @@ def test_single_frame_solver_from_two_cameras(tree):
 
 def test_solver_errors_are_translated(tree):
     config = flexik.SolverConfig()
-    config.add_dof_smoothness_prior(1.0)
+    config.add_dof_smoothness_prior(hinge_weight=1.0)
     with pytest.raises(ValueError, match="smoothness"):
         flexik.SingleFrameSolver(tree, config)
     with pytest.raises(ValueError, match="already"):
-        config.add_dof_smoothness_prior(1.0)
+        config.add_dof_smoothness_prior(hinge_weight=1.0)
     with pytest.raises(ValueError, match="non-negative"):
-        flexik.SolverConfig().add_dof_neutral_prior(-1.0)
+        flexik.SolverConfig().add_dof_neutral_prior(hinge_weight=-1.0)
+    # `tree` has only hinges, so a slide weight alone is not enough.
+    config = flexik.SolverConfig()
+    config.add_dof_neutral_prior(slide_weight=1.0)
+    with pytest.raises(ValueError, match="hinge weight"):
+        flexik.SingleFrameSolver(tree, config)
 
     solver = flexik.SingleFrameSolver(tree, flexik.SolverConfig())
     state = flexik.State.neutral_pose(tree)
@@ -279,7 +284,7 @@ def test_solver_errors_are_translated(tree):
 def test_sequential_solver_step_solve_and_solve_parallel_agree(tree):
     positions, dof_values = sine_trajectory(40)
     config = flexik.SolverConfig()
-    config.add_dof_smoothness_prior(1e-3)
+    config.add_dof_smoothness_prior(hinge_weight=1e-3)
     sequence = flexik.ObservationSequence.from_lists(
         [observations_3d(frame) for frame in positions]
     )

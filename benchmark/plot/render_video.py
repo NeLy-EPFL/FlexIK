@@ -220,7 +220,7 @@ def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
     leg_joint_names = fixtures["leg_joint_names"]
     missing_indices = {leg_joint_names.index(name) for name in missing_keypoints}
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(1e-3 if weight is None else weight)
+    config.add_dof_neutral_prior(hinge_weight=1e-3 if weight is None else weight)
 
     frames = fixtures["native_rate_frames"]
     n_joints = tree.n_joints

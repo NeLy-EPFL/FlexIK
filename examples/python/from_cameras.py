@@ -71,8 +71,8 @@ def run_ik_from_camera_obs(
 
     # ===== Step 3: Configure the solver ======================================
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(prior_weight)  # favor natural poses
-    config.add_dof_smoothness_prior(prior_weight)  # favor smooth motion
+    config.add_dof_neutral_prior(hinge_weight=prior_weight)  # favor natural poses
+    config.add_dof_smoothness_prior(hinge_weight=prior_weight)  # favor smooth motion
 
     # ===== Step 4: Solve =====================================================
     solver = flexik.SequentialSolver(tree, config)

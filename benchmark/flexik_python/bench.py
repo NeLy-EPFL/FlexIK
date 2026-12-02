@@ -96,14 +96,14 @@ def forward_kinematics(body, state):
 
 
 def solver_config(neutral_weight=NEUTRAL_WEIGHT, early_stop=True):
-    """The default config plus a DOF neutral prior of weight `neutral_weight`.
+    """The default config plus a DOF neutral prior of hinge weight `neutral_weight`.
     `early_stop=False` sets both tolerances to 0, so every solve runs the full
     `n_iterations`."""
     if early_stop:
         config = flexik.SolverConfig()
     else:
         config = flexik.SolverConfig(position_tolerance=0.0, angle_tolerance=0.0)
-    config.add_dof_neutral_prior(neutral_weight)
+    config.add_dof_neutral_prior(hinge_weight=neutral_weight)
     return config
 
 

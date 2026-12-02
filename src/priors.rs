@@ -10,13 +10,18 @@
 
 use nalgebra::{DMatrix, DVector, Matrix3, Vector3};
 
-use crate::body_plan::KinematicTree;
+use crate::body_plan::{DofType, KinematicTree};
+use crate::error::{Result, bail};
 use crate::state::State;
 
-/// Pulls each DOF toward its neutral value.
+/// Pulls each DOF toward its neutral value. The weights are per DOF type, since
+/// hinge values are angles and slide values are lengths. A weight may be `None`
+/// only if the tree has no DOF of that type, which [`Priors::check_tree`]
+/// enforces.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DofNeutralPrior {
-    pub weight: f32,
+    pub hinge_weight: Option<f32>,
+    pub slide_weight: Option<f32>,
 }
 
 /// Pulls the root's local `body_up` axis toward `world_up`.
@@ -29,10 +34,12 @@ pub(crate) struct RootUprightPrior {
     pub world_up: Vector3<f32>,
 }
 
-/// Pulls each DOF toward its value in the previous frame.
+/// Pulls each DOF toward its value in the previous frame. Weights as in
+/// [`DofNeutralPrior`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DofSmoothnessPrior {
-    pub weight: f32,
+    pub hinge_weight: Option<f32>,
+    pub slide_weight: Option<f32>,
 }
 
 /// Pulls the root pose toward the previous frame's.
@@ -61,6 +68,43 @@ impl Priors {
     /// have as a state variable.
     pub fn has_root(&self) -> bool {
         self.root_upright.is_some() || self.root_smoothness.is_some()
+    }
+
+    /// Checks that the priors fit `tree`: no root priors on a fixed-base tree,
+    /// and each DOF prior has a weight for every DOF type in the tree. Warns
+    /// about weights for DOF types the tree lacks, which have no effect.
+    pub fn check_tree(&self, tree: &KinematicTree) -> Result<()> {
+        if tree.fixed_base() && self.has_root() {
+            bail!("root priors can't be used with a fixed-base tree");
+        }
+        let neutral = self.dof_neutral.map(|p| (p.hinge_weight, p.slide_weight));
+        let smoothness = self
+            .dof_smoothness
+            .map(|p| (p.hinge_weight, p.slide_weight));
+        let dof_priors = [("DOF neutral", neutral), ("DOF smoothness", smoothness)];
+        for (name, weights) in dof_priors {
+            let Some((hinge_weight, slide_weight)) = weights else {
+                continue;
+            };
+            for (dof_type, weight, label) in [
+                (DofType::Hinge, hinge_weight, "hinge"),
+                (DofType::Slide, slide_weight, "slide"),
+            ] {
+                let in_tree = tree.dof_types().contains(&dof_type);
+                match (in_tree, weight) {
+                    (true, None) => bail!(
+                        "the tree has {label} DOFs, so the {name} prior needs a \
+                         {label} weight"
+                    ),
+                    (false, Some(_)) => log::warn!(
+                        "the tree has no {label} DOFs, so the {name} prior's {label} \
+                         weight is ignored"
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Adds every prior's contribution. Smoothness priors are skipped if there
@@ -99,7 +143,15 @@ impl DofNeutralPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = tree.dof_neutrals();
-        accumulate_dof_targets(tree, &state.dof_values, targets, self.weight, jtj, jtr);
+        accumulate_dof_targets(
+            tree,
+            &state.dof_values,
+            targets,
+            self.hinge_weight,
+            self.slide_weight,
+            jtj,
+            jtr,
+        );
     }
 }
 
@@ -113,7 +165,15 @@ impl DofSmoothnessPrior {
         jtr: &mut DVector<f32>,
     ) {
         let targets = &prev_state.dof_values;
-        accumulate_dof_targets(tree, &state.dof_values, targets, self.weight, jtj, jtr);
+        accumulate_dof_targets(
+            tree,
+            &state.dof_values,
+            targets,
+            self.hinge_weight,
+            self.slide_weight,
+            jtj,
+            jtr,
+        );
     }
 }
 
@@ -160,22 +220,34 @@ impl RootSmoothnessPrior {
 }
 
 /// Pulls every DOF toward `targets`, with per-DOF weight
-/// `weight * Dof::weight_multiplier`. Shared by both DOF priors, which differ
-/// only in their targets. Only touches the diagonal.
+/// `hinge_weight` or `slide_weight` (by DOF type) times
+/// `Dof::weight_multiplier`. Shared by both DOF priors, which differ only in
+/// their targets. Only touches the diagonal. Assumes the priors passed
+/// [`Priors::check_tree`], so a missing weight is never needed.
 fn accumulate_dof_targets(
     tree: &KinematicTree,
     values: &[f32],
     targets: &[f32],
-    weight: f32,
+    hinge_weight: Option<f32>,
+    slide_weight: Option<f32>,
     jtj: &mut DMatrix<f32>,
     jtr: &mut DVector<f32>,
 ) {
     let n_root_dofs = tree.n_root_dofs();
+    let types = tree.dof_types();
     let multipliers = tree.dof_weight_multipliers();
-    for (d, ((&value, &target), &multiplier)) in
-        values.iter().zip(targets).zip(multipliers).enumerate()
+    for (d, (((&value, &target), &dof_type), &multiplier)) in values
+        .iter()
+        .zip(targets)
+        .zip(types)
+        .zip(multipliers)
+        .enumerate()
     {
-        let w = weight * multiplier;
+        let weight = match dof_type {
+            DofType::Hinge => hinge_weight,
+            DofType::Slide => slide_weight,
+        };
+        let w = weight.unwrap_or(0.0) * multiplier;
         let s = n_root_dofs + d;
         jtj[(s, s)] += w;
         jtr[s] += w * (target - value);

@@ -7,16 +7,16 @@ A solver is built once from a kinematic tree (loaded from a [body plan](body-pla
 The solver config holds the iteration settings, fixed at construction:
 
 - **`n_iterations`:** the maximum number of Gauss-Newton steps per frame (default `10`).
-- **`position_tolerance`/`angle_tolerance`:** stop iterating early once an update step's largest root position component and largest angle component (root rotation and every DOF, in radians) both drop below these (default `1e-3`). Set both to `0` to always run `n_iterations` steps.
+- **`position_tolerance`/`angle_tolerance`:** stop iterating early once an update step's largest length component (root position and slide DOFs) and largest angle component (root rotation and hinge DOFs, in radians) both drop below these (default `1e-3`). Set both to `0` to always run `n_iterations` steps.
 - **`damping`:** Levenberg-Marquardt damping added to the normal equations' diagonal, for numerical stability only. Keep it very small (default `1e-6`).
 
 ### Priors
 
 On top of the keypoint observations, the solver config can hold optional **priors** that pull the solution toward "natural" poses. Each is added with its own `add_*` method, at most once, and no priors are active by default:
 
-- **`add_dof_neutral_prior(weight)`:** pulls each DOF toward its neutral value, with per-DOF weight `weight` times the DOF's `weight_multiplier` from the body plan. This keeps unobserved and under-constrained DOFs from drifting to arbitrary values, at the cost of some bias toward the neutral pose where they *are* observed.
+- **`add_dof_neutral_prior(hinge_weight, slide_weight)`:** pulls each DOF toward its neutral value, with per-DOF weight `hinge_weight` or `slide_weight` (by DOF type) times the DOF's `weight_multiplier` from the body plan. This keeps unobserved and under-constrained DOFs from drifting to arbitrary values, at the cost of some bias toward the neutral pose where they *are* observed. The two weights are separate because hinges are in radians and slides in length units. Both are optional, but building a solver fails if the body has a DOF type whose weight is missing; pass `0` to leave a DOF type unregularized.
 - **`add_root_upright_prior(weight, body_up, world_up)`:** pulls the root's local `body_up` axis toward the world-frame `world_up` axis, leaving rotation about the up axis free.
-- **`add_dof_smoothness_prior(weight)`/`add_root_smoothness_prior(position_weight, rotation_weight)`:** pull the DOFs/root pose toward the previous frame's. These only make sense for [sequences of frames](sequences.md), so a single-frame solver rejects them.
+- **`add_dof_smoothness_prior(hinge_weight, slide_weight)`/`add_root_smoothness_prior(position_weight, rotation_weight)`:** pull the DOFs/root pose toward the previous frame's. These only make sense for [sequences of frames](sequences.md), so a single-frame solver rejects them.
 
 !!! tip
     The right prior weights depend on the units of the body plan (an error of 1 in meters is very different from 1 in millimeters). In the [examples](https://github.com/NeLy-EPFL/flexik/tree/main/examples), `1e-2` works well for a humanoid robot in meters and `1e-3` for a fly in millimeters.
@@ -35,7 +35,9 @@ The example below loads a body plan, then creates a solver with the default iter
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();  // or SolverConfig::new(...)
-    config.add_dof_neutral_prior(1e-3)?;
+    let dof_neutral_prior_weight_hinge = Some(1e-3);
+    let dof_neutral_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_neutral_prior(dof_neutral_prior_weight_hinge, dof_neutral_prior_weight_slide)?;
     let mut solver = SingleFrameSolver::new(&tree, &config)?;
 
     // Construct a mutable state once, reuse across many solves (to be used later)
@@ -49,7 +51,7 @@ The example below loads a body plan, then creates a solver with the default iter
 
     tree = flexik.KinematicTree.from_json_file("body_plan.json")
     config = flexik.SolverConfig()  # every iteration setting has a default
-    config.add_dof_neutral_prior(1e-3)
+    config.add_dof_neutral_prior(hinge_weight=1e-3)
     solver = flexik.SingleFrameSolver(tree, config)
 
     # Initiate a state object once, reuse across many solves (to be used later)
@@ -64,7 +66,10 @@ The example below loads a body plan, then creates a solver with the default iter
     // Fallible calls return a result; flexik::unwrap gets its value or throws
     auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
     auto config = flexik::SolverConfig::create();  // every iteration setting has a default
-    flexik::unwrap(config->add_dof_neutral_prior(1e-3f));
+    float dof_neutral_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                                 dof_neutral_prior_weight_slide));
     auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config));
 
     // Initiate a state object once, reuse across many solves (to be used later)

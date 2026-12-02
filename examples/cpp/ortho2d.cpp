@@ -80,10 +80,19 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
   // keypoint at a plausible height, so the neutral prior is stronger than in
   // from_3d.
   auto config = flexik::SolverConfig::create();
-  // favor natural poses
-  flexik::unwrap(config->add_dof_neutral_prior(2 * prior_weight));
-  // favor smooth motion
-  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  // Favor natural poses
+  float dof_neutral_prior_weight_hinge = 2 * prior_weight;
+  // The example bodies have no slide DOFs
+  std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;
+  flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                               dof_neutral_prior_weight_slide));
+  // Favor smooth motion
+  float dof_smoothness_prior_weight_hinge = prior_weight;
+  // The example bodies have no slide DOFs
+  std::optional<float> dof_smoothness_prior_weight_slide = std::nullopt;
+  flexik::unwrap(
+      config->add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge,
+                                       dof_smoothness_prior_weight_slide));
   // The body's absolute height can't be recovered, so it stays at the initial
   // height
   auto initial_state = on_ground ? neutral_pose_on_ground(*tree)

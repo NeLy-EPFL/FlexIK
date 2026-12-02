@@ -15,7 +15,7 @@ use flexik::solver::SolverConfig;
 /// Weight of the DOF neutral prior, matching the Python and C++ benchmarks.
 pub const NEUTRAL_WEIGHT: f32 = 1e-3;
 
-/// The default config plus a DOF neutral prior of weight `neutral_weight`.
+/// The default config plus a DOF neutral prior of hinge weight `neutral_weight`.
 /// `early_stop = false` sets both tolerances to 0, so every solve runs the full
 /// `n_iterations`.
 pub fn solver_config(neutral_weight: f32, early_stop: bool) -> SolverConfig {
@@ -23,8 +23,13 @@ pub fn solver_config(neutral_weight: f32, early_stop: bool) -> SolverConfig {
     if !early_stop {
         config = SolverConfig::new(config.n_iterations(), 0.0, 0.0, config.damping());
     }
+    let dof_neutral_prior_weight_hinge = Some(neutral_weight);
+    let dof_neutral_prior_weight_slide = None; // the benchmark bodies have no slide DOFs
     config
-        .add_dof_neutral_prior(neutral_weight)
+        .add_dof_neutral_prior(
+            dof_neutral_prior_weight_hinge,
+            dof_neutral_prior_weight_slide,
+        )
         .expect("a DOF neutral prior is always valid");
     config
 }

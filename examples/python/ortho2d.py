@@ -73,8 +73,8 @@ def run_ik_from_ortho2d_obs(
     # With height unobserved, the neutral pose is the main thing keeping each
     # keypoint at a plausible height, so the neutral prior is stronger than in from_3d.
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(2 * prior_weight)  # favor natural poses
-    config.add_dof_smoothness_prior(prior_weight)  # favor smooth motion
+    config.add_dof_neutral_prior(hinge_weight=2 * prior_weight)  # favor natural poses
+    config.add_dof_smoothness_prior(hinge_weight=prior_weight)  # favor smooth motion
     # The body's absolute height can't be recovered, so it stays at the initial height
     if on_ground:
         initial_state = neutral_pose_on_ground(tree)

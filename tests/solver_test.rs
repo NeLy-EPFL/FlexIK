@@ -180,7 +180,9 @@ fn zero_weight_multiplier_ignores_keypoint() {
     observations[5] = KeypointObservation::position_3d(5, Vector3::new(9.0, 9.0, 9.0), 1.0);
 
     let mut config = exact_config();
-    config.add_dof_neutral_prior(1e-6).unwrap();
+    config
+        .add_dof_neutral_prior(Some(1e-6), Some(1e-6))
+        .unwrap();
     let mut solver = SingleFrameSolver::new(&tree, &config).unwrap();
     let mut state = State::neutral_pose(Arc::clone(&tree));
     solver
@@ -231,9 +233,19 @@ fn rejects_invalid_configs_and_inputs() {
     let fixed = branching_tree(true);
 
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(1e-3).unwrap();
-    assert!(config.add_dof_neutral_prior(1e-3).is_err());
-    assert!(config.add_dof_smoothness_prior(-1.0).is_err());
+    config
+        .add_dof_neutral_prior(Some(1e-3), Some(1e-3))
+        .unwrap();
+    assert!(
+        config
+            .add_dof_neutral_prior(Some(1e-3), Some(1e-3))
+            .is_err()
+    );
+    assert!(
+        config
+            .add_dof_smoothness_prior(Some(-1.0), Some(-1.0))
+            .is_err()
+    );
     assert!(
         config
             .add_root_upright_prior(1.0, Vector3::zeros(), Vector3::z())
@@ -241,7 +253,9 @@ fn rejects_invalid_configs_and_inputs() {
     );
 
     let mut smoothness = SolverConfig::default();
-    smoothness.add_dof_smoothness_prior(1.0).unwrap();
+    smoothness
+        .add_dof_smoothness_prior(Some(1.0), Some(1.0))
+        .unwrap();
     assert!(SingleFrameSolver::new(&tree, &smoothness).is_err());
 
     let mut upright = SolverConfig::default();
@@ -250,6 +264,34 @@ fn rejects_invalid_configs_and_inputs() {
         .unwrap();
     assert!(SingleFrameSolver::new(&fixed, &upright).is_err());
     assert!(SingleFrameSolver::new(&tree, &upright).is_ok());
+
+    // DOF priors need a weight for each DOF type the tree has, and nothing else.
+    // `branching_tree` has hinges and slides; `hinge_only` has just hinges.
+    assert!(config.add_dof_smoothness_prior(None, None).is_err());
+    let hinge_only = Arc::new(
+        KinematicTree::new(
+            vec![
+                joint("root", None, [0.0; 3], vec![]),
+                joint("tip", Some(0), [1.0, 0.0, 0.0], vec![hinge(Vector3::z())]),
+            ],
+            false,
+        )
+        .unwrap(),
+    );
+    let neutral = |hinge_weight, slide_weight| {
+        let mut config = SolverConfig::default();
+        config
+            .add_dof_neutral_prior(hinge_weight, slide_weight)
+            .unwrap();
+        config
+    };
+    assert!(SingleFrameSolver::new(&tree, &neutral(Some(1.0), None)).is_err());
+    assert!(SingleFrameSolver::new(&tree, &neutral(None, Some(1.0))).is_err());
+    assert!(SingleFrameSolver::new(&tree, &neutral(Some(1.0), Some(0.0))).is_ok());
+    assert!(SingleFrameSolver::new(&hinge_only, &neutral(None, Some(1.0))).is_err());
+    assert!(SingleFrameSolver::new(&hinge_only, &neutral(Some(1.0), None)).is_ok());
+    // An unused weight only warns.
+    assert!(SingleFrameSolver::new(&hinge_only, &neutral(Some(1.0), Some(1.0))).is_ok());
 
     let mut solver = SingleFrameSolver::new(&tree, &SolverConfig::default()).unwrap();
     let mut state = State::neutral_pose(Arc::clone(&tree));
@@ -269,6 +311,43 @@ fn rejects_invalid_configs_and_inputs() {
             .solve(&mut equal_tree_state, &[], false, false)
             .is_ok()
     );
+}
+
+#[test]
+fn dof_neutral_prior_weights_each_dof_type_separately() {
+    // With no observations, a DOF with weight 0 has nothing pulling it and
+    // stays put, while one with a positive weight goes to its neutral value.
+    let tree = branching_tree(true);
+    let slide_idx = tree
+        .joints()
+        .iter()
+        .flat_map(|j| &j.dofs)
+        .position(|d| d.dof_type == DofType::Slide)
+        .unwrap();
+    for (hinge_weight, slide_weight) in [(0.0, 1.0), (1.0, 0.0)] {
+        let mut config = exact_config();
+        config
+            .add_dof_neutral_prior(Some(hinge_weight), Some(slide_weight))
+            .unwrap();
+        let mut solver = SingleFrameSolver::new(&tree, &config).unwrap();
+        let start = some_pose(&tree);
+        let mut state = start.clone();
+        solver.solve(&mut state, &[], false, false).unwrap();
+        for (d, (&value, &start_value)) in
+            state.dof_values.iter().zip(&start.dof_values).enumerate()
+        {
+            let weight = if d == slide_idx {
+                slide_weight
+            } else {
+                hinge_weight
+            };
+            let expected = if weight > 0.0 { 0.0 } else { start_value };
+            assert!(
+                (value - expected).abs() < 1e-4,
+                "DOF {d}: {value} vs {expected}"
+            );
+        }
+    }
 }
 
 #[test]

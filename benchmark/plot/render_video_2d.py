@@ -82,8 +82,8 @@ def solve(tree, fixtures, observation):
     their orthographic XY projection (`"2d"`). Returns one solved `State` per
     frame."""
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(NEUTRAL_WEIGHTS[observation])
-    config.add_dof_smoothness_prior(PRIOR_WEIGHT)
+    config.add_dof_neutral_prior(hinge_weight=NEUTRAL_WEIGHTS[observation])
+    config.add_dof_smoothness_prior(hinge_weight=PRIOR_WEIGHT)
 
     targets = np.array(
         [f["target_ego"] for f in fixtures["native_rate_frames"]], dtype=np.float32

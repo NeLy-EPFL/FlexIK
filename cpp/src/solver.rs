@@ -22,10 +22,10 @@ pub mod ffi {
     impl SolverConfig {
         /// - `n_iterations`: maximum number of Gauss-Newton steps per frame.
         /// - `position_tolerance`, `angle_tolerance`: stop early once a step's
-        ///   largest root-position component is at most `position_tolerance`
-        ///   and its largest angle component (root rotation and every DOF) is
-        ///   at most `angle_tolerance` (radians). Set both to 0 to always run
-        ///   `n_iterations` steps.
+        ///   largest length component (root position and slide DOFs) is at
+        ///   most `position_tolerance` and its largest angle component (root
+        ///   rotation and hinge DOFs) is at most `angle_tolerance` (radians).
+        ///   Set both to 0 to always run `n_iterations` steps.
         /// - `damping`: Levenberg-Marquardt damping, relative to the normal
         ///   equations' diagonal (floored at 1). Only for numerical stability,
         ///   so keep it very small.
@@ -61,10 +61,20 @@ pub mod ffi {
         }
 
         /// Pulls each DOF toward its neutral value, with per-DOF weight
-        /// `weight * weight_multiplier`. Improves robustness to missing or
-        /// noisy keypoints, but biases the solution toward the neutral pose.
-        pub fn add_dof_neutral_prior(&mut self, weight: f32) -> Result<(), Box<Error>> {
-            Ok(self.0.add_dof_neutral_prior(weight)?)
+        /// `hinge_weight` or `slide_weight` (by DOF type) times
+        /// `weight_multiplier`. Improves robustness to missing or noisy
+        /// keypoints, but biases the solution toward the neutral pose.
+        ///
+        /// The two weights are separate since hinge values are angles and
+        /// slide values are lengths. Each is optional, but building a solver
+        /// fails if the tree has a DOF type whose weight is empty. Pass 0 to
+        /// leave a DOF type unregularized.
+        pub fn add_dof_neutral_prior(
+            &mut self,
+            hinge_weight: Option<f32>,
+            slide_weight: Option<f32>,
+        ) -> Result<(), Box<Error>> {
+            Ok(self.0.add_dof_neutral_prior(hinge_weight, slide_weight)?)
         }
 
         /// Pulls the root's local `body_up` axis toward the world-frame
@@ -82,10 +92,17 @@ pub mod ffi {
         }
 
         /// Pulls each DOF toward its value in the previous frame, with per-DOF
-        /// weight `weight * weight_multiplier`. Inactive on a sequence's first
-        /// frame.
-        pub fn add_dof_smoothness_prior(&mut self, weight: f32) -> Result<(), Box<Error>> {
-            Ok(self.0.add_dof_smoothness_prior(weight)?)
+        /// weight `hinge_weight` or `slide_weight` (by DOF type) times
+        /// `weight_multiplier`. Inactive on a sequence's first frame. The
+        /// weights follow the same rules as in `add_dof_neutral_prior`.
+        pub fn add_dof_smoothness_prior(
+            &mut self,
+            hinge_weight: Option<f32>,
+            slide_weight: Option<f32>,
+        ) -> Result<(), Box<Error>> {
+            Ok(self
+                .0
+                .add_dof_smoothness_prior(hinge_weight, slide_weight)?)
         }
 
         /// Pulls the root position and rotation toward the previous frame's,

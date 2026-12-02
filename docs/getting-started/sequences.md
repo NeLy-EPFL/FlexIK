@@ -19,8 +19,14 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(1e-3)?;  // favor natural poses
-    config.add_dof_smoothness_prior(1e-3)?;  // favor smooth motion
+    // Favor natural poses
+    let dof_neutral_prior_weight_hinge = Some(1e-3);
+    let dof_neutral_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_neutral_prior(dof_neutral_prior_weight_hinge, dof_neutral_prior_weight_slide)?;
+    // Favor smooth motion
+    let dof_smoothness_prior_weight_hinge = Some(1e-3);
+    let dof_smoothness_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge, dof_smoothness_prior_weight_slide)?;
     let mut solver = SequentialSolver::new(&tree, &config, None)?;  // None: start at neutral pose
 
     // frames: Vec<Vec<KeypointObservation>>, one inner Vec per frame
@@ -36,8 +42,8 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     tree = flexik.KinematicTree.from_json_file("body_plan.json")
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(1e-3)  # favor natural poses
-    config.add_dof_smoothness_prior(1e-3)  # favor smooth motion
+    config.add_dof_neutral_prior(hinge_weight=1e-3)
+    config.add_dof_smoothness_prior(hinge_weight=1e-3)
     solver = flexik.SequentialSolver(tree, config)  # starts at neutral pose by default
 
     # frames: list of lists of KeypointObservation, one inner list per frame
@@ -60,8 +66,16 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
     auto config = flexik::SolverConfig::create();
-    flexik::unwrap(config->add_dof_neutral_prior(1e-3f));  // favor natural poses
-    flexik::unwrap(config->add_dof_smoothness_prior(1e-3f));  // favor smooth motion
+    // Favor natural poses
+    float dof_neutral_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                                 dof_neutral_prior_weight_slide));
+    // Favor smooth motion
+    float dof_smoothness_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_smoothness_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge,
+                                                    dof_smoothness_prior_weight_slide));
     // nullptr: start at neutral pose
     auto solver = flexik::unwrap(flexik::SequentialSolver::create(*tree, *config, nullptr));
 
