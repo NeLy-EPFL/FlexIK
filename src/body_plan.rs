@@ -131,7 +131,8 @@ impl KinematicTree {
     ///
     /// Returns an error unless exactly one joint has no parent, every parent
     /// index is valid, the parent links form a tree (no cycles), joint names
-    /// are unique, and every DOF axis is finite and nonzero.
+    /// are unique, every DOF axis is finite and nonzero, and every DOF's limits
+    /// (if any) satisfy `min <= max` with no NaN.
     pub fn new(joints: Vec<Joint>, fixed_base: bool) -> Result<Self> {
         let n_joints = joints.len();
 
@@ -159,6 +160,16 @@ impl KinematicTree {
                 if !dof.axis.iter().all(|x| x.is_finite()) {
                     bail!(
                         "joint '{}' has a DOF with a zero or non-finite axis",
+                        joint.name
+                    );
+                }
+                // `f32::clamp` panics on these when the solver applies limits.
+                if let Some([min, max]) = dof.limits
+                    && (min.is_nan() || max.is_nan() || min > max)
+                {
+                    bail!(
+                        "joint '{}' has a DOF with invalid limits [{min}, {max}]: \
+                         need min <= max and no NaN",
                         joint.name
                     );
                 }

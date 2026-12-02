@@ -1,9 +1,13 @@
 mod common;
 
-use flexik::body_plan::KinematicTree;
+use flexik::body_plan::{Dof, DofType, KinematicTree};
 use nalgebra::Vector3;
 
 use common::{body_plan_path, hinge, joint};
+
+fn limited_hinge(limits: [f32; 2]) -> Dof {
+    Dof::new(DofType::Hinge, Vector3::z(), 0.0, Some(limits), 1.0)
+}
 
 #[test]
 fn parses_example_body_plans() {
@@ -67,6 +71,19 @@ fn rejects_invalid_trees() {
         (
             "zero axis",
             vec![joint("a", None, [0.0; 3], vec![hinge(z * 0.0)])],
+        ),
+        (
+            "inverted limits",
+            vec![joint("a", None, [0.0; 3], vec![limited_hinge([1.0, -1.0])])],
+        ),
+        (
+            "NaN limit",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![limited_hinge([0.0, f32::NAN])],
+            )],
         ),
     ];
     for (name, joints) in cases {
