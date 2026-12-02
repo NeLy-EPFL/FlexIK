@@ -101,6 +101,8 @@ def test_tree_from_objects_matches_json(tree):
     assert built.joints[2].dofs[0].limits == pytest.approx((-0.5, 0.5))
     assert tree.joint_index("joint2") == 2
     assert tree.joint_dof_start_indices == [0, 0, 1, 2]
+    assert tree.dof_limits.tolist() == [[-np.inf, np.inf], [-0.5, 0.5]]
+    assert tree.joint_weight_multipliers.tolist() == [1, 1, 1, 1]
 
 
 def test_tree_errors_are_translated():

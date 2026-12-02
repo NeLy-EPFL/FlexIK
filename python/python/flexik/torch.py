@@ -48,15 +48,6 @@ def _to_tensor(array, device, dtype):
     return torch.from_numpy(array).to(device=device, dtype=dtype)
 
 
-def _dof_limits(tree):
-    """`(lower, upper)` float32 arrays of every DOF's limits, in flat DOF order,
-    with `-inf`/`inf` for unbounded DOFs."""
-    unbounded = (-np.inf, np.inf)
-    limits = [dof.limits or unbounded for joint in tree.joints for dof in joint.dofs]
-    lower, upper = np.array(limits, dtype=np.float32).reshape(-1, 2).T
-    return lower, upper
-
-
 class SolveIK(torch.autograd.Function):
     """Differentiable batched inverse-kinematics solve.
 
@@ -105,18 +96,16 @@ class SolveIK(torch.autograd.Function):
         # keypoints count as 0, and every weight is multiplied by its joint's
         # `weight_multiplier`. Joints are the last axis in both layouts.
         tree = batched_solver.kinematic_tree
-        multipliers = torch.tensor(
-            [joint.weight_multiplier for joint in tree.joints],
-            device=device,
-            dtype=dtype,
-        )
+        multipliers = _to_tensor(tree.joint_weight_multipliers, device, dtype)
         effective_weights = torch.where(weights > 0, weights, 0) * multipliers
 
         # State entries free to move, as opposed to DOFs that ended at one of
         # their limits. The solver clamps to the limit value exactly, so an exact
         # comparison finds them. Root DOFs have no limits.
-        lower, upper = _dof_limits(tree)
-        at_limit = (result.dof_values == lower) | (result.dof_values == upper)
+        limits = tree.dof_limits  # (n_dofs, 2)
+        at_limit = (result.dof_values == limits[:, 0]) | (
+            result.dof_values == limits[:, 1]
+        )
         root_free = np.ones((len(at_limit), tree.n_root_dofs), dtype=bool)
         free = np.concatenate([root_free, ~at_limit], axis=1)
 
@@ -188,13 +177,21 @@ class SolveIK(torch.autograd.Function):
         # input changes. So it's a constant: drop its row and column from `jtj`
         # and give it `mu = 0`, by solving `[jtj_FF, 0; 0, I] @ mu = v * free`
         # (`jtj_FF` is a principal submatrix of a positive-definite matrix, so
-        # it's positive-definite too).
-        free = ctx.free.to(cholesky_l.dtype)  # (batch, state_dim)
-        jtj = safe_cholesky_l @ safe_cholesky_l.mT
-        reduced = jtj * free.unsqueeze(-1) * free.unsqueeze(-2)
-        reduced = reduced + torch.diag_embed(1 - free)
-        reduced_l = torch.linalg.cholesky(reduced)
-        mu = torch.cholesky_solve((v * free).unsqueeze(-1), reduced_l, upper=False)
+        # it's positive-definite too). Only items with a DOF at a limit need
+        # this extra factorization; the rest reuse the solver's factor.
+        mu = torch.cholesky_solve(v.unsqueeze(-1), safe_cholesky_l, upper=False)
+        clamped = (~ctx.free).any(dim=-1).nonzero(as_tuple=True)[0]
+        if len(clamped) > 0:
+            free = ctx.free[clamped].to(cholesky_l.dtype)  # (n_clamped, state_dim)
+            l_clamped = safe_cholesky_l[clamped]
+            reduced = (
+                (l_clamped @ l_clamped.mT) * free.unsqueeze(-1) * free.unsqueeze(-2)
+            )
+            reduced = reduced + torch.diag_embed(1 - free)
+            v_free = (v[clamped] * free).unsqueeze(-1)
+            mu[clamped] = torch.cholesky_solve(
+                v_free, torch.linalg.cholesky(reduced), upper=False
+            )
         mu = mu.squeeze(-1) * valid.unsqueeze(-1).to(mu.dtype)
 
         # d(Loss)/d(obs_pos_k) = weight_k * J_k @ mu, per observation.

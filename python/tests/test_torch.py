@@ -204,6 +204,26 @@ def test_dof_at_limit_acts_as_rigid_joint():
         torch.testing.assert_close(grad_limited, grad_rigid, atol=1e-4, rtol=0)
 
 
+def test_mixed_batch_matches_items_solved_alone():
+    """Only items with a DOF at a limit take the reduced adjoint solve, so a
+    batch mixing them with unclamped items must give each item the gradient it
+    gets when solved alone."""
+    angles = [(0.3, 0.2), (0.3, 0.52), (0.25, 0.25), (0.3, -0.53)]
+    solver, weights = batched_solver(chain()), torch.ones(1, 4)
+
+    def grad(positions):
+        positions = positions.clone().requires_grad_(True)
+        dof_values, root_pos, root_quat = qtorch.SolveIK.apply(
+            solver, positions, weights.expand(len(positions), -1)
+        )
+        (dof_values.sum() + root_pos.sum() + root_quat.sum()).backward()
+        return positions.grad
+
+    positions = chain_positions(angles)
+    alone = torch.cat([grad(positions[i : i + 1]) for i in range(len(angles))])
+    torch.testing.assert_close(grad(positions), alone)
+
+
 def test_invalid_item_gets_zero_gradient_not_nan():
     """An item with no observed keypoints has no positive-definite
     linearization to differentiate through; its gradient should be exactly
