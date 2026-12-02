@@ -79,7 +79,7 @@ def _axis_to_joint(axis):
     rotating by `theta` about `sign * (positive axis)`, since
     R(-n, -t) = R(n, t). So a mirrored-leg DOF with axis [-1, 0, 0] and
     JSON angle `theta` is reproduced exactly by a `JointModelRX` driven with
-    angle `-theta` -- no extra rotation needs to be baked into the joint
+    angle `-theta` - no extra rotation needs to be baked into the joint
     placement.
     """
     axis = np.asarray(axis, dtype=float)
@@ -91,21 +91,21 @@ def _axis_to_joint(axis):
 def build_full_model(body_plan_path):
     """Builds the full root + limb-chain Pinocchio model from the JSON body
     plan (a free-flyer root plus one chain of single-DOF revolute joints per
-    named JSON node, generalizing poc_one_leg.py to an arbitrary body plan --
+    named JSON node, generalizing poc_one_leg.py to an arbitrary body plan -
     e.g. the fly's thorax + 6 legs or the G1 humanoid's pelvis + 29 DOFs).
 
     Returns:
         model: the `pin.Model`.
         keypoint_frame_ids: list of operational-frame ids, one per non-root
             body-plan joint node, in the same order as the matching fixtures
-            file's `leg_joint_names` / `target_ego` -- verified by an
+            file's `leg_joint_names` / `target_ego` - verified by an
             assertion in the caller.
         q_neutral: `model.nq`-sized neutral configuration (root at the
             origin/identity orientation, each DOF at its own JSON
             `neutral`, sign-adjusted per `_axis_to_joint`).
         dof_signs: array of +-1, one per DOF, in JSON DOF-flatten order
             (matches `state.dof_angles` / `ground_truth_dof_angles_per_leg`
-            convention used by FlexIK's own benchmarks) -- needed to convert
+            convention used by FlexIK's own benchmarks) - needed to convert
             a solved Pinocchio angle back to the JSON's signed-axis
             convention for cross-checks.
         dof_names: DOF names, same order as `dof_signs`.
@@ -165,7 +165,7 @@ def build_full_model(body_plan_path):
 
         parent_joint_id[name] = last_joint_id
         # Operational frame at this node's own keypoint (tip of its DOF
-        # chain -- position is independent of that chain's own rotations).
+        # chain - position is independent of that chain's own rotations).
         frame = pin.Frame(
             name, last_joint_id, 0, pin.SE3.Identity(), pin.FrameType.OP_FRAME
         )
@@ -188,11 +188,11 @@ def solve_ik(
 ):
     """Runs up to `N_ITERATIONS` Gauss-Newton steps from `q0` toward `target`
     (an (n_keypoints, 3) array of world positions, one per
-    `keypoint_frame_ids` entry -- the thorax has no residual term, matching
+    `keypoint_frame_ids` entry - the thorax has no residual term, matching
     FlexIK's `Missing` convention for the root keypoint).
 
     `disable_early_stop=True` always runs the full `N_ITERATIONS`, ignoring
-    `POSITION_TOLERANCE`/`ANGLE_TOLERANCE` -- the worst case if a frame never
+    `POSITION_TOLERANCE`/`ANGLE_TOLERANCE` - the worst case if a frame never
     converges early.
 
     Returns the converged configuration `q` (size `model.nq`).
@@ -307,7 +307,7 @@ def bench_single_frame_latency(
     disable_early_stop=False,
 ):
     """One IK solve from the fixed neutral configuration against a fixed
-    target every call (no warm start) -- the same fixture-derived target
+    target every call (no warm start) - the same fixture-derived target
     used by the Rust/C++/Python FlexIK benchmarks."""
     for _ in range(500):
         solve_ik(
@@ -355,11 +355,11 @@ def bench_single_thread_sequence(model, data, keypoint_frame_ids, q_neutral, tar
 # Multi-thread ("multi-process") sequence throughput -----------------------
 # Python's GIL means CPU-bound numpy/Pinocchio code can't run in real
 # parallel threads, so this uses multiprocessing (separate processes)
-# instead of FlexIK's in-process thread pool -- see README.md.
+# instead of FlexIK's in-process thread pool - see README.md.
 MULTITHREAD_N_PROCESSES = 8
 CHUNK_LEN = 300  # frames per process, tiled from native_rate_frames if needed
 # Frame count for the single-thread sequence-throughput metric, tiled from
-# the 300-frame native-rate fixture -- larger than the multi-thread metric's
+# the 300-frame native-rate fixture - larger than the multi-thread metric's
 # per-worker chunk since this one has no worker count to divide by.
 SINGLE_THREAD_N_FRAMES = 1000
 
@@ -424,7 +424,7 @@ def write_results_json(
             "shape. 'multi-thread' throughput uses multiprocessing (8 separate "
             "processes), not an in-process thread pool, since Python's GIL "
             "prevents real multi-threaded parallelism for CPU-bound numpy/"
-            "Pinocchio code -- not directly comparable to FlexIK's in-process "
+            "Pinocchio code - not directly comparable to FlexIK's in-process "
             "segmented solve."
         ),
     }
@@ -447,7 +447,7 @@ def run_performance(
         ),
     )
 
-    # Early stop disabled, so every call runs the full N_ITERATIONS -- the
+    # Early stop disabled, so every call runs the full N_ITERATIONS - the
     # worst case if a frame never converges early.
     print(
         f"\n-- single-frame time (latency), early stop disabled ({N_ITERATIONS} iterations) --"

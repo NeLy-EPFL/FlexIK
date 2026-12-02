@@ -1,6 +1,6 @@
 """Aggregates every benchmark's results/<name>-<body>.json into a markdown
 comparison table (one per body, always) and a single bar chart (if
-matplotlib is available) comparing both bodies at once -- currently
+matplotlib is available) comparing both bodies at once - currently
 `neuromechfly` (a fly) and `g1` (a Unitree G1 humanoid; see
 ../preprocessing/README.md for how its assets are generated). Every result
 JSON carries a `"body"` field; this script groups by it and writes
@@ -8,7 +8,7 @@ JSON carries a `"body"` field; this script groups by it and writes
 pair, plus `comparison-logx.{pdf,svg}`, the same chart with a log-scale x axis
 and half-width panels.
 
-Only `formulation: "whole-tree"` results are compared here -- results
+Only `formulation: "whole-tree"` results are compared here - results
 solving the body's actual problem (floating base + every limb/keypoint,
 jointly). Any result with a different `formulation` (e.g. a fixed-base,
 single-chain-only library that can't be reformulated to solve the whole-tree
@@ -32,7 +32,7 @@ RESULTS_DIR = Path(__file__).resolve().parent / "results"
 # (see extern/kdl/README.md).
 MAX_ITERATIONS_PER_SOLVE = 10
 
-# Padding past the widest bar's tip, as a fraction of that bar's value --
+# Padding past the widest bar's tip, as a fraction of that bar's value -
 # leaves room for that bar's value label.
 XLIM_PAD = 1.15
 # Same as XLIM_PAD, for the log-x chart: a multiplicative pad is a fixed
@@ -50,7 +50,7 @@ RIGHT_MARGIN = 0.24
 # latency, then single-thread throughput, then multi-thread throughput.
 # "scale" converts the raw JSON units (us, fps) to the panel's own axis unit
 # (ms, kFPS); a bar under 1 (in that unit) instead displays its label in
-# "small_unit" (us, FPS) -- see format_value -- without changing the bar's
+# "small_unit" (us, FPS) - see format_value - without changing the bar's
 # own length, which always stays in the panel's one fixed axis unit.
 METRICS = [
     {
@@ -119,8 +119,8 @@ DISPLAY_NAMES = {
 # no longer has a color of its own.
 NEUROMECHFLY_COLOR = "#4051b5"
 G1_COLOR = "#2fb170"
-# Background band behind FlexIK's bars (its 3 language variants, 2 bars --
-# one per body -- each), since color no longer distinguishes it. zorder=0,
+# Background band behind FlexIK's bars (its 3 language variants, 2 bars -
+# one per body - each), since color no longer distinguishes it. zorder=0,
 # entirely behind the (zorder=3) bars, so it only ever shows through the
 # gaps between and around them.
 HIGHLIGHT_COLOR = "#ffec3d"
@@ -132,7 +132,7 @@ OTHER_ALPHA = 0.5
 TEXT_NUMBER_FONTSIZE = 8
 # Open Sans isn't bundled with matplotlib (unlike DejaVu Sans, its default);
 # fetched on demand into fonts/ (gitignored, not vendored) rather than
-# assumed installed system-wide -- see register_fonts().
+# assumed installed system-wide - see register_fonts().
 FONT_FAMILY = "Open Sans"
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
 
@@ -156,13 +156,13 @@ def load_results():
     for path in sorted(RESULTS_DIR.glob("*.json")):
         data = json.loads(path.read_text())
         # flexik-scaling.json is a list of weak-scaling data points (see
-        # plot_scaling.py), not a single-library result -- skip it here.
+        # plot_scaling.py), not a single-library result - skip it here.
         # errors-<body>.json is plot_2d_comparison.py's own per-frame
         # fit-residual distribution data (no "name"/"formulation" keys),
-        # not a per-library result either -- skip that too. So is
+        # not a per-library result either - skip that too. So is
         # flexik-rust-2d-xyview-<body>.json (an "observation" override of
         # flexik-rust's own 3D result, also only used by
-        # plot_2d_comparison.py) -- without this it'd show up here as a
+        # plot_2d_comparison.py) - without this it'd show up here as a
         # second, indistinguishable "flexik-rust" row.
         if isinstance(data, dict) and "name" in data and "observation" not in data:
             all_results.append(data)
@@ -206,7 +206,7 @@ def print_table(results, excluded):
     if excluded:
         names = ", ".join(r["name"] for r in excluded)
         print(
-            f"\nExcluded (different, easier problem -- fixed base, per-leg, tip-only, not "
+            f"\nExcluded (different, easier problem - fixed base, per-leg, tip-only, not "
             f"comparable to the whole-tree rows above): {names}. See their own "
             f"../extern/<name>/README.md."
         )
@@ -219,7 +219,7 @@ def print_table(results, excluded):
 
 
 def round_sig(value, sig=3):
-    """Rounds to `sig` significant digits -- e.g. round_sig(6405, 3) == 6410,
+    """Rounds to `sig` significant digits - e.g. round_sig(6405, 3) == 6410,
     round_sig(0.1498, 3) == 0.15."""
     if value == 0:
         return 0.0
@@ -231,11 +231,11 @@ def round_sig(value, sig=3):
 
 def format_value(value, unit=None, small_unit=None, sig=3):
     """Fixed-point, never scientific, no thousand separator, no parens,
-    rounded to `sig` significant digits -- e.g. '6.41 ms' or '32.9 kFPS',
+    rounded to `sig` significant digits - e.g. '6.41 ms' or '32.9 kFPS',
     never '1.06e+04' or '6,405.2'.
 
     If `small_unit` is given and `value` is under 1 (in `unit`), displays in
-    `small_unit` instead (x1000) -- e.g. '110 μs' rather than '0.110 ms' --
+    `small_unit` instead (x1000) - e.g. '110 μs' rather than '0.110 ms' -
     purely a label readability choice; the bar's own length stays in `unit`
     regardless."""
     if small_unit and unit and abs(value) < 1:
@@ -258,7 +258,7 @@ def register_fonts():
     """Registers the locally-fetched Open Sans TTFs with matplotlib's font
     manager, if present, and returns the font family list (Open Sans if
     found, DejaVu Sans otherwise) to assign to `rcParams["font.family"]`. Not
-    vendored -- fetch once with:
+    vendored - fetch once with:
 
         mkdir -p fonts
         curl -sL -o fonts/OpenSans-Regular.ttf \\
@@ -271,7 +271,7 @@ def register_fonts():
     ttfs = list(FONTS_DIR.glob("OpenSans-*.ttf"))
     if not ttfs:
         print(
-            f"({FONT_FAMILY} not found under {FONTS_DIR} -- falling back to DejaVu Sans; see register_fonts()'s docstring to fetch it)"
+            f"({FONT_FAMILY} not found under {FONTS_DIR} - falling back to DejaVu Sans; see register_fonts()'s docstring to fetch it)"
         )
         return ["DejaVu Sans"]
     for ttf in ttfs:
@@ -326,7 +326,7 @@ def draw_body_bars(
 ):
     """Draws one body's bars (one per library in `lib_names`, at the matching
     `y_positions`) on `ax`, skipping libraries with no value for `key`, and
-    annotates each with its value (see `format_value`) just past its tip --
+    annotates each with its value (see `format_value`) just past its tip -
     plain "xxx unit", no parens. Bars start at `left` (the axis' lower limit
     on a log-x chart, where 0 isn't drawable) and end at their value.
 
@@ -379,7 +379,7 @@ def plot_chart(results_by_body, log_x=False):
         from matplotlib.patches import Patch
     except ImportError:
         print(
-            "\n(matplotlib not installed -- skipping chart; the table above is still complete)"
+            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
         )
         return
 
@@ -390,7 +390,7 @@ def plot_chart(results_by_body, log_x=False):
     # first).
     lib_names = [n for n in ORDER if n in nmf_by_name or n in g1_by_name]
     if not lib_names:
-        print("\n(no whole-tree results found -- skipping chart)")
+        print("\n(no whole-tree results found - skipping chart)")
         return
     ordered_libs = list(reversed(lib_names))
     display_names = [DISPLAY_NAMES.get(n, n) for n in ordered_libs]

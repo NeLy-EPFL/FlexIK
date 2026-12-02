@@ -2,7 +2,7 @@
 right), overlaying real motion-capture keypoints against FlexIK's inverse-
 kinematics-fitted skeleton, frame by frame over `native_rate_frames` (see
 `../scripts/generate_fixtures.py` / `../preprocessing/g1_fixtures.py`'s
-module docstrings -- a contiguous run of consecutive recorded frames, the
+module docstrings - a contiguous run of consecutive recorded frames, the
 same warm-start sequence the throughput benchmark solves, so the fit shown
 here is a genuine continuous-tracking result, not a slideshow of
 independently solved poses).
@@ -12,12 +12,12 @@ started frame to frame, like `../flexik_python/bench.py`'s throughput
 benchmark), then re-derives every joint's world position from
 the solved state via an independent from-JSON forward-kinematics replica
 (same technique as that script's own `forward_kinematics`, extended here to
-return every node -- including the root -- rather than just the tracked
+return every node - including the root - rather than just the tracked
 keypoints, since the video needs the whole skeleton's bones, not just the
 points fed to the solver).
 
 Each panel plays at its own `playback_speed` (an on-screen label shows
-which) -- the fly's is slowed to 0.1x since its legs move too fast to follow
+which) - the fly's is slowed to 0.1x since its legs move too fast to follow
 at native rate; G1 plays at native (1x) speed. The two panels share one
 output timeline; since they cover different real durations at these speeds,
 the video ends as soon as either panel's own sequence runs out.
@@ -58,7 +58,7 @@ FIT_COLOR = "#4051b5"
 DPI = 112.5
 
 # Per-body asset paths, display title, native mocap frame rate (for real-time
-# playback -- see each fixture generator's own NATIVE_RATE_LENGTH comment), a
+# playback - see each fixture generator's own NATIVE_RATE_LENGTH comment), a
 # 3D view angle chosen to show the body's motion clearly, a playback speed
 # (multiple of real time), and an axis-limit padding factor (how much slack
 # past the tightest bounding box that still holds every frame).
@@ -79,7 +79,7 @@ BODIES = {
         "weight": 0.01,
         # The root ("thorax") only fans out to each leg's first joint; drawing
         # those 6 bones makes the thorax look like it has long spokes running
-        # to each coxa, which reads as anatomy that isn't there -- the thorax
+        # to each coxa, which reads as anatomy that isn't there - the thorax
         # itself has no visible extent in this body plan to justify it.
         "hide_root_bones": True,
     },
@@ -94,7 +94,7 @@ BODIES = {
         # The raw LAFAN1 BVH's "Hips" joint's rest-pose local axes aren't
         # aligned with world axes the way `g1_fixtures.py`'s `ego()` implicitly
         # assumes (it treats the Hips rotation channel as a pure heading/yaw,
-        # which this rig's rest pose isn't) -- so the fixtures' "up" ends up
+        # which this rig's rest pose isn't) - so the fixtures' "up" ends up
         # along a tilted direction rather than the Z axis. This is a
         # coordinate-frame labeling quirk of how the fixtures were generated,
         # not a solve-correctness issue (whole-tree IK is rotation-invariant),
@@ -107,14 +107,14 @@ BODIES = {
         },
         # LAFAN1 has one raw mocap landmark per hand ("LeftHand"/"RightHand"),
         # but G1 splits the wrist into 3 single-axis DOFs plus the hand
-        # keypoint itself -- all 4 get that same single target position (see
+        # keypoint itself - all 4 get that same single target position (see
         # g1_fixtures.py's BVH_TO_G1), even though they're a few cm apart in
         # the body plan's own real geometry. Solving all 4 as independent
         # observations fights itself two ways: the 3 wrist DOFs can't
         # actually be distinguished by one shared point (many equally
         # "valid" angle decompositions, so the fit jumps between them frame
-        # to frame), and every one of them competes with the hand -- the
-        # true end effector -- for the exact same target, degrading its own
+        # to frame), and every one of them competes with the hand - the
+        # true end effector - for the exact same target, degrading its own
         # fit for no benefit (wrist_roll/pitch/yaw have no keypoint of their
         # own worth matching; only the hand's position is real signal).
         # Marking the wrist DOFs' own keypoints Missing leaves the hand as
@@ -138,7 +138,7 @@ BODIES = {
         # the solver was consistently using the wrist as free self-motion to
         # (partly) compensate for the arm's coarse rescale mismatch, landing
         # on a stable but visually wrong ~50-degree wrist bend every frame.
-        # 10x the default weight was enough to mostly stop that trade --
+        # 10x the default weight was enough to mostly stop that trade -
         # empirically it also *improves* every other keypoint's fit
         # (including two 30+cm outlier residuals on the unweighted default),
         # so this isn't accuracy traded away for looks.
@@ -176,7 +176,7 @@ def load_body(name):
         cursor += len(j["dofs"])
 
     tree = flexik.KinematicTree.from_json_file(str(ASSETS_DIR / cfg["body_plan"]))
-    # (parent, child) node-name pairs to draw as bones -- every joint except
+    # (parent, child) node-name pairs to draw as bones - every joint except
     # the root, which has no parent of its own.
     edges = [(j["parent"], j["name"]) for j in joints if j["parent"] is not None]
     if cfg.get("hide_root_bones"):
@@ -187,7 +187,7 @@ def load_body(name):
 
 def forward_kinematics_full(joints, dof_offsets, dof_angles, root_pos, root_rot_wxyz):
     """Every body-plan node's world position (including the root), from a
-    solved state -- an independent from-JSON FK replica, does not call into
+    solved state - an independent from-JSON FK replica, does not call into
     FlexIK at all (same role as `../flexik_python/bench.py`'s own
     `forward_kinematics`, extended to return the whole tree rather than just
     the non-root keypoints, since the video needs every bone)."""
@@ -238,8 +238,8 @@ def solve_sequence(tree, fixtures, missing_keypoints=(), weight=None):
 
 
 def up_alignment_rotation(fitted_frames, full_name_idx, up_reference):
-    """A fixed rotation that maps this body's empirical "up" direction --
-    averaged, over every frame, head position minus the ankles' midpoint --
+    """A fixed rotation that maps this body's empirical "up" direction -
+    averaged, over every frame, head position minus the ankles' midpoint -
     onto the plot's Z axis. See `up_reference`'s definition in `BODIES` for
     why this is needed for G1."""
     head_idx = full_name_idx[up_reference["head"]]
@@ -266,7 +266,7 @@ def axis_limits(*point_sets, padding=1.1):
 
 def prepare_body(name):
     """Loads, solves, and derives every per-frame array this body's panel
-    needs to plot -- keypoints and bones, already chase-cammed (recentered on
+    needs to plot - keypoints and bones, already chase-cammed (recentered on
     the fitted root every frame) and, for G1, up-realigned (see
     `up_alignment_rotation`)."""
     cfg, joints, dof_offsets, tree, fixtures, edges = load_body(name)
@@ -374,7 +374,7 @@ def setup_panel(ax, body, show_legend):
         )
         ax.legend(handles=[mocap_handle, fit_handle], loc="upper left", frameon=False)
     # text2D pins this to the axes' own 2D display space (top right corner),
-    # unaffected by the 3D view/rotation -- unlike ax.text, which would place
+    # unaffected by the 3D view/rotation - unlike ax.text, which would place
     # it at a fixed *data* point instead. Returned so render_comparison can
     # hide it just for the static frame export.
     speed_text = ax.text2D(
@@ -395,7 +395,7 @@ def render_comparison():
     # display rates, so neither panel loses temporal resolution; the slower
     # panel just occasionally holds a frame for two output ticks. Stops as
     # soon as either panel's own sequence runs out, rather than looping or
-    # freezing the finished one -- with different speeds and native lengths,
+    # freezing the finished one - with different speeds and native lengths,
     # that's normally the fly's 0.1x-slowed sequence.
     output_fps = max(b["display_fps"] for b in bodies)
     duration = min(b["n_frames"] / b["display_fps"] for b in bodies)
@@ -430,7 +430,7 @@ def render_comparison():
     out_path = OUT_DIR / "example_clips.mp4"
     # matplotlib's default FFMpegWriter settings pick a fairly high (lossy)
     # compression ratio, which shows up as blur/ringing around sharp edges
-    # like text -- an encoding artifact, not a font or rendering issue (a
+    # like text - an encoding artifact, not a font or rendering issue (a
     # static savefig() at the same dpi comes out crisp). A low CRF fixes it.
     writer = animation.FFMpegWriter(
         fps=output_fps, extra_args=["-crf", "18", "-preset", "slow"]

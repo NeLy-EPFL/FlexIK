@@ -176,25 +176,25 @@ docs/_build/
 target/
 
 # generated benchmark results (regenerate via benchmark/plot/plot_comparison.py /
-# plot_scaling.py) -- except the charts themselves, which are committed so
+# plot_scaling.py) - except the charts themselves, which are committed so
 # they're available without a local benchmark run: *.pdf for editing, *.svg for
 # the docs site (CI doesn't run the actual cross-library benchmarks)
 benchmark/plot/results/*
 # !benchmark/plot/results/*.pdf
 !benchmark/plot/results/*.svg
 
-# raw third-party inputs fetched by benchmark/preprocessing/ -- see its
+# raw third-party inputs fetched by benchmark/preprocessing/ - see its
 # README.md for the exact fetch commands; g1_body_plan.json/fixtures_g1.json
 # (the *generated* outputs) are committed, same as the fly's own
 # neuromechfly_ypr_legs.json/fixtures.json
 benchmark/assets/g1_raw/
 
 # Open Sans TTFs used by plot_comparison.py, fetched on demand (see its own
-# fetch-if-missing logic) -- not vendored, same reasoning as g1_raw/ above.
+# fetch-if-missing logic) - not vendored, same reasoning as g1_raw/ above.
 benchmark/plot/fonts/
 
 # benchmark/extern/: cloned dependency sources, local install prefixes, build
-# output, and venvs -- see each library's README.md for exact rebuild steps
+# output, and venvs - see each library's README.md for exact rebuild steps
 benchmark/extern/*/eigen-src/
 benchmark/extern/*/okd-src/
 benchmark/extern/*/rbdl-src/

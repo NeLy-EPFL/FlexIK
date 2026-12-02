@@ -1,5 +1,5 @@
 """A minimal BVH parser and forward-kinematics evaluator for the raw LAFAN1
-motion capture skeleton (22 joints: Hips root, leg/spine/head/arm chains --
+motion capture skeleton (22 joints: Hips root, leg/spine/head/arm chains -
 see `../assets/g1_raw/README.md` for where the file comes from). From-scratch
 reimplementation, same role as `g1_kinematics.py`'s own G1 FK.
 

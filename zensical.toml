@@ -27,7 +27,7 @@ nav = [
     ] },
 ]
 
-# Not deployed yet -- there is nothing to publish until this is released on
+# Not deployed yet - there is nothing to publish until this is released on
 # crates.io/PyPI. Kept here so a version switcher can be turned on later
 # (via `mike`) without restructuring the site.
 # [project.extra.version]
@@ -53,8 +53,8 @@ repo = "fontawesome/brands/github"
 
 # Matches the font the benchmark charts are rendered with (see
 # benchmark/plot/plot_comparison.py's register_fonts()), so their SVG
-# <text> elements -- which reference "Open Sans" by name rather than
-# embedding it -- render correctly instead of falling back to a generic
+# <text> elements - which reference "Open Sans" by name rather than
+# embedding it - render correctly instead of falling back to a generic
 # sans-serif.
 [project.theme.font]
 text = "Open Sans"
@@ -71,23 +71,23 @@ toggle.name = "Switch to light mode"
 
 # Renders docs/api/python.md's `:::` directives (native equivalent of the
 # Rust/C++ API references, which are instead pre-built by cargo doc/Doxygen
-# and linked in as static HTML -- see docs/build.sh).
+# and linked in as static HTML - see docs/build.sh).
 [project.plugins.mkdocstrings]
 default_handler = "python"
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
 show_source = false
 merge_init_into_class = true
-# Recovers constructor signatures for flexik's PyO3 classes -- see
+# Recovers constructor signatures for flexik's PyO3 classes - see
 # docs/griffe_pyo3_constructors.py for why griffe can't do this on its own.
 extensions = ["docs/griffe_pyo3_constructors.py"]
 # On top of the default "!^_[^_]" (hide single-underscore-private members):
 # flexik's classes are compiled PyO3 extension types, so dynamic inspection
-# (see docs/api/python.md) surfaces a few dunders as noise -- `__doc__`/
+# (see docs/api/python.md) surfaces a few dunders as noise - `__doc__`/
 # `__module__` (generic str-typed class attributes) and `__new__` (PyO3's
 # constructor slot, generic and undocumented at runtime; its real signature
-# is recovered onto a synthetic `__init__` instead -- see
-# docs/griffe_pyo3_constructors.py -- and shown on the class heading via
+# is recovered onto a synthetic `__init__` instead - see
+# docs/griffe_pyo3_constructors.py - and shown on the class heading via
 # merge_init_into_class).
 filters = ["!^_[^_]", "!^__(?:doc|module|new)__$"]
 

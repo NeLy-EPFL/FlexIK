@@ -1,15 +1,15 @@
-"""Plots flexik-scaling's sweep (results/flexik-scaling.json -- a JSON array
+"""Plots flexik-scaling's sweep (results/flexik-scaling.json - a JSON array
 of {n_threads, total_frames, elapsed_s, throughput_fps} points, one per
-thread count -- written by benchmark/flexik_scaling, see its own README and
+thread count - written by benchmark/flexik_scaling, see its own README and
 run_sweep.sh) as a speedup-vs-workers line chart: speedup(n) =
 throughput(n)/throughput(1), against a dashed 1:1 ideal-scaling reference
 line, log2 on both axes (so ideal scaling is a straight diagonal and equal
-ratios -- e.g. 1->2 threads, 8->16 threads -- take up equal horizontal
+ratios - e.g. 1->2 threads, 8->16 threads - take up equal horizontal
 space).
 
 Note: the underlying flexik_scaling test is a *weak*-scaling design (work
 per thread is fixed at one 200-frame segment; total work grows with thread
-count -- see flexik_scaling's own module docs), not strong scaling (fixed
+count - see flexik_scaling's own module docs), not strong scaling (fixed
 total work, more threads). Plotting it as speedup-vs-workers with a 1:1
 ideal line is the classic strong-scaling visualization, reused here for the
 weak-scaling data: since ideal weak scaling keeps elapsed time flat as both
@@ -79,7 +79,7 @@ def plot_chart(points):
         import matplotlib.pyplot as plt
     except ImportError:
         print(
-            "\n(matplotlib not installed -- skipping chart; the table above is still complete)"
+            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
         )
         return
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Regenerates everything Zensical can't build itself -- the Rust/C++ API
+# Regenerates everything Zensical can't build itself - the Rust/C++ API
 # references (cargo doc / Doxygen) and the benchmark charts (copied from
-# wherever benchmark/plot/*.py last wrote them) -- then builds or serves the
+# wherever benchmark/plot/*.py last wrote them) - then builds or serves the
 # site. The Python API reference (docs/api/python.md) is rendered natively by
 # Zensical itself, via mkdocstrings; it just needs flexik built into the
 # same venv Zensical runs under (devtools-pyenv), done below.
@@ -23,7 +23,7 @@ cp -r target/doc/. docs/api/rust/
 # Rebuilt through `uv sync --reinstall-package`, not a direct `maturin
 # develop`: `uv run` (below) does its own implicit sync before running
 # Zensical, and if that sync doesn't already agree the editable install is
-# current, it silently reinstalls flexik from uv's cache -- discarding
+# current, it silently reinstalls flexik from uv's cache - discarding
 # whatever `maturin develop` had just built from the current sources.
 uv sync --reinstall-package flexik --project devtools-pyenv
 
@@ -39,12 +39,12 @@ mkdir -p docs/assets/benchmarks
 if compgen -G "benchmark/plot/results/*.svg" > /dev/null; then
     cp benchmark/plot/results/*.svg docs/assets/benchmarks/
 else
-    echo "docs/build.sh: no charts in benchmark/plot/results/ yet -- see benchmark/README.md" >&2
+    echo "docs/build.sh: no charts in benchmark/plot/results/ yet - see benchmark/README.md" >&2
 fi
 
 # `--clean` (build only; `serve` has no such flag) drops Zensical's own
 # page-render cache (repo-root `.cache/`), which otherwise keys the Python
-# API page purely off docs/api/python.md's own content -- oblivious to the
+# API page purely off docs/api/python.md's own content - oblivious to the
 # fact that mkdocstrings' actual output depends on the freshly rebuilt
 # flexik extension above, so a stale render survives every rebuild until
 # something else happens to touch that .md file.

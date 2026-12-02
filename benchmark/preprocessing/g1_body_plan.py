@@ -1,5 +1,5 @@
 """Converts the Unitree G1 URDF into FlexIK's body-plan JSON schema (the same
-schema as `benchmark/assets/neuromechfly_ypr_legs.json` -- see
+schema as `benchmark/assets/neuromechfly_ypr_legs.json` - see
 `benchmark/scripts/generate_fixtures.py`'s docstring and `src/body_plan.rs`):
 
     {"fixed_base": bool, "x-name": ...,
@@ -8,19 +8,19 @@ schema as `benchmark/assets/neuromechfly_ypr_legs.json` -- see
 
 Unlike the fly's body plan (multi-axis joints collocated at a single point,
 e.g. a 3-DOF "coxa"), every one of G1's 29 revolute joints has its own nonzero
-offset from its parent link, so each becomes its own single-DOF node here --
+offset from its parent link, so each becomes its own single-DOF node here -
 matching the same convention the RBDL/Pinocchio/KDL benchmarks already use
 when splitting a multi-DOF joint into a chain of single-DOF ones (see e.g.
 ../extern/rbdl/bench_rbdl.cpp's `build_model`).
 
 Three zero-DOF leaf keypoints are added (mirroring the fly's leaf "claw"
-nodes -- a keypoint with no DOF of its own, just a fixed offset from its
+nodes - a keypoint with no DOF of its own, just a fixed offset from its
 parent): `head`, `left_hand`, `right_hand`, taken from the URDF's own fixed
 joints (`head_joint`, `left_hand_palm_joint`, `right_hand_palm_joint`) so the
 whole-tree formulation has a target for the head and hands, not just the last
 actuated joint in each chain.
 
-All positions are the URDF's own real-world meters (no rescaling -- unlike
+All positions are the URDF's own real-world meters (no rescaling - unlike
 the fly's arbitrary "model units", there's no reason not to use G1's actual
 dimensions). All `limits` are written as `null` (unbounded), matching every
 other body plan in this repo: RBDL/KDL's own benchmarks specifically rely on
@@ -78,7 +78,7 @@ REVOLUTE_JOINT_ORDER = [
 ]
 
 # Leaf keypoint name -> (fixed URDF joint providing its offset, DOF-bearing
-# parent node it attaches to in this body plan -- body-plan node names, i.e.
+# parent node it attaches to in this body plan - body-plan node names, i.e.
 # the parent *revolute* joint's name with "_joint" stripped, not the URDF's
 # own fixed-joint parent link name).
 LEAF_KEYPOINTS = {
@@ -89,10 +89,10 @@ LEAF_KEYPOINTS = {
 
 ROOT_LINK = "pelvis"
 
-# Each DOF's `neutral` value -- the solver's regularization anchor
+# Each DOF's `neutral` value - the solver's regularization anchor
 # (`SolverConfig::neutral_weight`) and `State::neutral_pose`'s starting guess. The
 # URDF's own zero configuration (no retargeted motion data feeds this
-# anymore -- see g1_fixtures.py's module docstring for why).
+# anymore - see g1_fixtures.py's module docstring for why).
 NEUTRAL_ANGLES = [0.0] * len(REVOLUTE_JOINT_ORDER)
 
 

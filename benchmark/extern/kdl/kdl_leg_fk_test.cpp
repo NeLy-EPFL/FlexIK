@@ -17,7 +17,7 @@
 //   ...
 // Because Segment::pose(q) = joint.pose(q) * f_tip, and every RotAxis segment
 // here has an Identity f_tip and a joint origin at the local (0,0,0), the
-// *position* of a joint's keypoint is unaffected by that joint's own dofs --
+// *position* of a joint's keypoint is unaffected by that joint's own dofs -
 // exactly matching FlexIK's semantics where a joint's own rotation only
 // re-orients the frame for its children, never displaces the joint itself.
 

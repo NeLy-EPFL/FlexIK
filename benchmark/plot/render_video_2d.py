@@ -9,17 +9,17 @@ information costs.
 
 Reuses `render_video.py`'s NeuroMechFly setup (body plan, fixtures, from-JSON
 forward-kinematics replica, hidden root-to-coxa bones)
-rather than duplicating it -- see that module's docstring for those details.
+rather than duplicating it - see that module's docstring for those details.
 
 One 3D panel, drawn twice per frame: once at each keypoint's real solved
 position, and once flattened onto the axes' own floor grid (z set to
-`ax.get_zlim()[0]`, not literally 0) -- the actual view the 2D fit was
-observed from -- faded so it reads as a shadow rather than a second skeleton.
+`ax.get_zlim()[0]`, not literally 0) - the actual view the 2D fit was
+observed from - faded so it reads as a shadow rather than a second skeleton.
 The 3D-observation fit is blue
 (`render_video.FIT_COLOR`/`plot_comparison.NEUROMECHFLY_COLOR`, thin bones,
 small dots), the 2D-observation fit is green
-(`plot_comparison.G1_COLOR`, thick bones) -- the same two colors
-`plot_2d_comparison.py` uses for "3d" vs. "xyview" -- and raw MoCap keypoints
+(`plot_comparison.G1_COLOR`, thick bones) - the same two colors
+`plot_2d_comparison.py` uses for "3d" vs. "xyview" - and raw MoCap keypoints
 are gray dots.
 
 Writes `results/example_clip_2d_xyview.mp4` (requires ffmpeg on PATH).
@@ -71,7 +71,7 @@ PADDING = 1.01
 PRIOR_WEIGHT = 1e-3
 NEUTRAL_WEIGHTS = {"3d": PRIOR_WEIGHT, "2d": 2 * PRIOR_WEIGHT}
 
-# The flattened (z=0) copies are a shadow/projection, not a second skeleton --
+# The flattened (z=0) copies are a shadow/projection, not a second skeleton -
 # faded out relative to the real, z-varying one.
 FLAT_ALPHA = 0.35
 
@@ -111,7 +111,7 @@ def add_floor_label(ax, x, y, z, s, size, color):
     """Draws `s` as a filled glyph-outline patch embedded in the z=`z` plane
     (via `pathpatch_2d_to_3d`), anchored at `(x, y)`, rather than `ax.text`'s
     single rigid rotation of the whole string. `ax.text`'s `zdir` only
-    orients the text block as a flat rotated rectangle -- every glyph stays
+    orients the text block as a flat rotated rectangle - every glyph stays
     undistorted, so it still reads as a sign propped up at an angle. Here
     each glyph outline is its own set of points, which the real 3D-to-2D
     projection then skews individually (the same perspective the floor grid
@@ -123,7 +123,7 @@ def add_floor_label(ax, x, y, z, s, size, color):
 
 
 def flatten_z(frames, z_floor):
-    """Copies of `frames` (each an (N, 3) array) with z set to `z_floor` --
+    """Copies of `frames` (each an (N, 3) array) with z set to `z_floor` -
     the XY-plane projection, drawn in the same 3D axes (on its own floor
     grid) rather than a separate 2D panel."""
     flat = [f.copy() for f in frames]
@@ -143,7 +143,7 @@ def flatten_bones_z(bones, z_floor):
 def prepare_neuromechfly():
     """Loads NeuroMechFly once and solves it twice (3D observations, then
     XY view). Also derives each set's counterpart flattened onto the axes' own
-    floor -- see `flatten_z`/`flatten_bones_z`."""
+    floor - see `flatten_z`/`flatten_bones_z`."""
     cfg, joints, dof_offsets, tree, fixtures, edges = load_body("neuromechfly")
     states_3d = solve(tree, fixtures, "3d")
     states_2d = solve(tree, fixtures, "2d")
@@ -181,7 +181,7 @@ def prepare_neuromechfly():
         mocap_frames, fitted_frames_3d, fitted_frames_2d, padding=PADDING
     )
     # This is exactly the value `ax.set_zlim(lo[2], hi[2])` (see `setup_panel`)
-    # gives `ax.get_zlim()[0]` -- the floor grid the axes draw at the bottom
+    # gives `ax.get_zlim()[0]` - the floor grid the axes draw at the bottom
     # of the z range, computed here since it's needed before the axes exist.
     z_floor = lo[2]
 
@@ -295,7 +295,7 @@ def setup_panel(ax, body):
         frameon=False,
     )
     # text2D pins this to the axes' own 2D display space, unaffected by the 3D
-    # view/rotation -- unlike ax.text, which would place it at a fixed *data*
+    # view/rotation - unlike ax.text, which would place it at a fixed *data*
     # point instead. Kept in `artists` (as "speed_text", not part of the
     # suffix-indexed set `update` touches) so `render` can hide it just for
     # the static frame export.
@@ -356,7 +356,7 @@ def render():
 
     anim = animation.FuncAnimation(fig, update, frames=total_output_frames, blit=False)
     out_path = OUT_DIR / "example_clip_2d_xyview.mp4"
-    # Same low-CRF encoding as render_video.py's own writer -- matplotlib's
+    # Same low-CRF encoding as render_video.py's own writer - matplotlib's
     # FFMpegWriter defaults otherwise blur/ring around sharp edges like text.
     writer = animation.FFMpegWriter(
         fps=output_fps, extra_args=["-crf", "18", "-preset", "slow"]
