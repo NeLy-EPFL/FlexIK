@@ -16,6 +16,7 @@
 //! - Lists that Diplomat can't pass across (nested vectors, vectors of
 //!   observations) have their own types: `KeypointObservationList` for one
 //!   frame's observations, and `SolverResultList` for per-frame results.
+//! - Warnings (e.g. about ignored prior weights) are printed to stderr.
 
 // Diplomat needs every borrowed return value's lifetime spelled out.
 #![allow(clippy::needless_lifetimes)]
@@ -24,6 +25,7 @@ mod body_plan;
 mod error;
 mod forward;
 mod geometry;
+mod logging;
 mod observation;
 mod sequential_solver;
 mod solver;

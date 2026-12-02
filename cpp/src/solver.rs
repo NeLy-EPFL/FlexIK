@@ -205,6 +205,7 @@ pub mod ffi {
             tree: &KinematicTree,
             config: &SolverConfig,
         ) -> Result<Box<SingleFrameSolver>, Box<Error>> {
+            crate::logging::init();
             let solver = solver::SingleFrameSolver::new(&tree.0, &config.0)?;
             Ok(Box::new(SingleFrameSolver(solver)))
         }

@@ -9,6 +9,8 @@
 //! - Projections are subclasses of one `Projection` base class (Rust: variants
 //!   of the `Projection` enum, shared via `Arc`).
 //! - Long-running solves release the GIL.
+//! - Warnings (e.g. about ignored prior weights) go to Python's `logging`
+//!   module, under the `flexik` logger.
 
 mod batched_solver;
 mod body_plan;
@@ -85,6 +87,7 @@ where
 
 #[pymodule]
 fn flexik(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    pyo3_log::init();
     m.add_class::<body_plan::DofType>()?;
     m.add_class::<body_plan::Dof>()?;
     m.add_class::<body_plan::Joint>()?;

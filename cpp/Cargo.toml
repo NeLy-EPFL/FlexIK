@@ -14,6 +14,7 @@ crate-type = ["staticlib"]
 bytemuck = "1"
 diplomat = "0.16"
 diplomat-runtime = "0.16"
+log = "0.4"
 nalgebra = { version = "0.35", features = ["convert-bytemuck"] }
 flexik_core = { package = "flexik", path = ".." }
 

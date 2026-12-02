@@ -28,6 +28,7 @@ pub mod ffi {
             config: &SolverConfig,
             initial_state: Option<&State>,
         ) -> Result<Box<SequentialSolver>, Box<Error>> {
+            crate::logging::init();
             let initial_state = initial_state.map(|state| state.0.clone());
             let solver =
                 sequential_solver::SequentialSolver::new(&tree.0, &config.0, initial_state)?;
