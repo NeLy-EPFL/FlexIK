@@ -90,11 +90,14 @@ impl BatchedSolver {
     ) -> Result<BatchedSolverResult> {
         self.core.check_sequence(batch)?;
         let neutral = State::neutral_pose(Arc::clone(self.core.tree()));
+        // `install` runs this on our dedicated pool. At `collect`, rayon splits the
+        // index range into contiguous chunks (about one per thread) and runs each
+        // chunk sequentially on one thread. `map_init` clones the core (whose
+        // scratch buffers `solve_frame` mutates) once per chunk, not per item.
+        // Results come back in index order.
         let results: Vec<SolverResult> = self.thread_pool.install(|| {
             (0..batch.len())
                 .into_par_iter()
-                // One core (and its buffers) per rayon work split rather than
-                // per item.
                 .map_init(
                     || self.core.clone(),
                     |core, i| {
