@@ -99,15 +99,17 @@ class SolveIK(torch.autograd.Function):
         multipliers = _to_tensor(tree.joint_weight_multipliers, device, dtype)
         effective_weights = torch.where(weights > 0, weights, 0) * multipliers
 
-        # State entries free to move, as opposed to DOFs that ended at one of
-        # their limits. The solver clamps to the limit value exactly, so an exact
-        # comparison finds them. Root DOFs have no limits.
+        # `is_free` marks the state entries that `backward` differentiates through:
+        # all root entries, plus every DOF that isn't at one of its limits. A DOF
+        # at a limit stays there when the observations change slightly, so its
+        # gradient is 0. The solver clamps DOFs to exactly the limit value, so
+        # `==` finds them.
         limits = tree.dof_limits  # (n_dofs, 2)
         at_limit = (result.dof_values == limits[:, 0]) | (
             result.dof_values == limits[:, 1]
         )
-        root_free = np.ones((len(at_limit), tree.n_root_dofs), dtype=bool)
-        free = np.concatenate([root_free, ~at_limit], axis=1)
+        root_is_free = np.ones((len(at_limit), tree.n_root_dofs), dtype=bool)
+        is_free = np.concatenate([root_is_free, ~at_limit], axis=1)
 
         root_quat = _to_tensor(result.root_quat, device, dtype)
         # One entry per observation, in the solve's (and Jacobian rows') order.
@@ -116,7 +118,7 @@ class SolveIK(torch.autograd.Function):
         ctx.jacobian = _to_tensor(result.jacobian, device, dtype)
         ctx.cholesky_l = _to_tensor(result.cholesky_l, device, dtype)
         ctx.cholesky_valid = torch.from_numpy(result.cholesky_valid).to(device=device)
-        ctx.free = torch.from_numpy(free).to(device=device)
+        ctx.is_free = torch.from_numpy(is_free).to(device=device)
         ctx.root_quat = root_quat
 
         return (
@@ -154,44 +156,46 @@ class SolveIK(torch.autograd.Function):
             + torch.linalg.cross(qvec, gvec, dim=-1)
         )
 
-        # State order: root position, root rotation, then every DOF.
+        # `v = dLoss/dx`, where `x` is the solved state (root position, root
+        # rotation, then every DOF) and `Loss` is whatever the caller computes
+        # from it. (batch, state_dim)
         v = torch.cat([grad_root_pos, v_rot_tangent, grad_dof_values], dim=-1)
 
-        # Substitute the identity for invalid (non-positive-definite) items so
-        # cholesky_solve doesn't produce NaN/Inf; their contribution is zeroed
-        # out below regardless (there's no meaningful linearization to solve
-        # against for them).
+        # Samples whose solve failed have no usable factor. Use the identity
+        # instead to avoid NaNs; their gradient is zeroed below anyway.
         eye = torch.eye(state_dim, dtype=cholesky_l.dtype, device=cholesky_l.device)
         safe_cholesky_l = torch.where(valid.view(-1, 1, 1), cholesky_l, eye)
-        # `mu = jtj^-1 @ v` (jtj is the solver's normal-equations matrix, i.e.
-        # what `cholesky_l` factors). The implicit-function-theorem adjoint
-        # variable is `lambda = H^-1 @ v` for `H = dg/dx`, but `H = -jtj` here:
-        # `g = J^T W r + prior_grad` with `r = obs_pos - fk_pos(x)`, so
-        # `dr/dx = -J` and (dropping the Gauss-Newton second-order term)
-        # `dg/dx ~= -J^T W J - prior_hessian = -jtj`. So `lambda = -mu`, which
-        # cancels against the leading `-` in `d(Loss)/dtheta = -lambda^T @
-        # dg/dtheta`, leaving a net `+`.
-        #
-        # That only holds for free DOFs. A DOF clamped at a limit isn't at a
-        # stationary point (`g != 0` there), and stays at the limit under small
-        # input changes. So it's a constant: drop its row and column from `jtj`
-        # and give it `mu = 0`, by solving `[jtj_FF, 0; 0, I] @ mu = v * free`
-        # (`jtj_FF` is a principal submatrix of a positive-definite matrix, so
-        # it's positive-definite too). Only items with a DOF at a limit need
-        # this extra factorization; the rest reuse the solver's factor.
+
+        # The solver stops where its objective's gradient is 0. Differentiating
+        # that condition gives `dx/d(obs_pos_k) = jtj^-1 @ J_k^T * weight_k`, so
+        # by the chain rule `dLoss/d(obs_pos_k) = weight_k * J_k @ jtj^-1 @ v`.
+        # `mu = jtj^-1 @ v` is the same for every observation `k`: compute it
+        # once. `jtj` is the matrix `cholesky_l` factors. (batch, state_dim, 1)
         mu = torch.cholesky_solve(v.unsqueeze(-1), safe_cholesky_l, upper=False)
-        clamped = (~ctx.free).any(dim=-1).nonzero(as_tuple=True)[0]
-        if len(clamped) > 0:
-            free = ctx.free[clamped].to(cholesky_l.dtype)  # (n_clamped, state_dim)
-            l_clamped = safe_cholesky_l[clamped]
-            reduced = (
-                (l_clamped @ l_clamped.mT) * free.unsqueeze(-1) * free.unsqueeze(-2)
+
+        # A DOF at a limit stays there when the observations change slightly,
+        # so its `dx/d(obs_pos_k)` is 0. For each sample (entry along the batch
+        # dimension) with such a DOF, redo `mu` with that DOF removed from `jtj`
+        # and overwrite the sample's row of `mu`.
+        sample_has_clamped_dofs = (~ctx.is_free).any(dim=-1)  # (batch,) bool
+        if sample_has_clamped_dofs.any():
+            is_free = ctx.is_free[sample_has_clamped_dofs]  # (n, state_dim) bool
+            # (n, state_dim, state_dim)
+            chol_l = safe_cholesky_l[sample_has_clamped_dofs]
+            jtj = chol_l @ chol_l.mT
+            # Zero the clamped DOFs' rows and columns (`are_both_free[b, i, j]` is
+            # True only if state entries `i` and `j` are both free), then put 1.0
+            # on their diagonal entries so the matrix stays invertible.
+            are_both_free = is_free.unsqueeze(-1) & is_free.unsqueeze(-2)
+            is_clamped = (~is_free).to(jtj.dtype)
+            jtj_with_clamped_held = jtj * are_both_free + torch.diag_embed(is_clamped)
+            v_with_clamped_zeroed = (v[sample_has_clamped_dofs] * is_free).unsqueeze(-1)
+            mu[sample_has_clamped_dofs] = torch.cholesky_solve(
+                v_with_clamped_zeroed,
+                torch.linalg.cholesky(jtj_with_clamped_held),
+                upper=False,
             )
-            reduced = reduced + torch.diag_embed(1 - free)
-            v_free = (v[clamped] * free).unsqueeze(-1)
-            mu[clamped] = torch.cholesky_solve(
-                v_free, torch.linalg.cholesky(reduced), upper=False
-            )
+        # (batch, state_dim), zero for invalid samples.
         mu = mu.squeeze(-1) * valid.unsqueeze(-1).to(mu.dtype)
 
         # d(Loss)/d(obs_pos_k) = weight_k * J_k @ mu, per observation.
