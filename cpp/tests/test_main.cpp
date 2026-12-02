@@ -144,8 +144,8 @@ void test_errors_become_exceptions() {
   // The message is the core error's.
   try {
     auto config = flexik::SolverConfig::create();
-    flexik::unwrap(config->add_dof_neutral_prior(1.0f));
-    flexik::unwrap(config->add_dof_neutral_prior(1.0f));
+    flexik::unwrap(config->add_dof_neutral_prior(1.0f, std::nullopt));
+    flexik::unwrap(config->add_dof_neutral_prior(1.0f, std::nullopt));
     CHECK(false);
   } catch (const flexik::Exception& e) {
     CHECK(std::string(e.what()).find("already added") != std::string::npos);
@@ -329,7 +329,7 @@ void test_single_frame_solver_from_two_cameras() {
 void test_solver_creation_errors() {
   auto tree = two_joint_chain();
   auto config = flexik::SolverConfig::create();
-  flexik::unwrap(config->add_dof_smoothness_prior(1.0f));
+  flexik::unwrap(config->add_dof_smoothness_prior(1.0f, std::nullopt));
   CHECK_THROWS(
       flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config)),
       InvalidInput);
@@ -345,7 +345,7 @@ void test_sequential_solver_step_solve_and_solve_parallel_agree() {
   const size_t n_frames = 40;
   auto tree = two_joint_chain();
   auto config = flexik::SolverConfig::create();
-  flexik::unwrap(config->add_dof_smoothness_prior(1e-3f));
+  flexik::unwrap(config->add_dof_smoothness_prior(1e-3f, std::nullopt));
   auto sequence = sine_sequence(n_frames);
 
   auto solver = flexik::unwrap(

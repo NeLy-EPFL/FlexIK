@@ -59,7 +59,7 @@ std::unique_ptr<flexik::SolverConfig> solver_config(float neutral_weight,
     config = flexik::SolverConfig::create(config->n_iterations(), 0, 0,
                                            config->damping());
   }
-  flexik::unwrap(config->add_dof_neutral_prior(neutral_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(neutral_weight, std::nullopt));
   return config;
 }
 

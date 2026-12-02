@@ -73,8 +73,8 @@ fn run_ik_from_camera_obs(
 
     // ===== Step 3: Configure the solver ======================================
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(prior_weight)?; // favor natural poses
-    config.add_dof_smoothness_prior(prior_weight)?; // favor smooth motion
+    config.add_dof_neutral_prior(Some(prior_weight), None)?; // favor natural poses
+    config.add_dof_smoothness_prior(Some(prior_weight), None)?; // favor smooth motion
 
     // ===== Step 4: Solve =====================================================
     let mut solver = SequentialSolver::new(&tree, &config, None)?;

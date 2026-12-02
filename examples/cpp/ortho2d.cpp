@@ -81,9 +81,9 @@ IkOutput run_ik_from_ortho2d_obs(const std::filesystem::path& body_plan_path,
   // from_3d.
   auto config = flexik::SolverConfig::create();
   // favor natural poses
-  flexik::unwrap(config->add_dof_neutral_prior(2 * prior_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(2 * prior_weight, std::nullopt));
   // favor smooth motion
-  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight, std::nullopt));
   // The body's absolute height can't be recovered, so it stays at the initial
   // height
   auto initial_state = on_ground ? neutral_pose_on_ground(*tree)

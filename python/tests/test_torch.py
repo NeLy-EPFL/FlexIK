@@ -71,7 +71,7 @@ def batched_solver(tree, neutral_weight=0.0, **kwargs):
         "angle_tolerance": 0,
     } | kwargs
     config = flexik.SolverConfig(**kwargs)
-    config.add_dof_neutral_prior(neutral_weight)
+    config.add_dof_neutral_prior(hinge_weight=neutral_weight)
     return flexik.BatchedSolver(tree, config)
 
 

@@ -28,7 +28,9 @@ fn motion(tree: &Arc<flexik::body_plan::KinematicTree>, n_frames: usize) -> Vec<
 
 fn config() -> SolverConfig {
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(1e-4).unwrap();
+    config
+        .add_dof_neutral_prior(Some(1e-4), Some(1e-4))
+        .unwrap();
     config
 }
 
@@ -79,7 +81,9 @@ fn smoothness_priors_pull_toward_previous_frame() {
         solver.step(&weak, false, false).unwrap().state
     };
     let mut smooth = SolverConfig::new(30, 0.0, 0.0, 1e-6);
-    smooth.add_dof_smoothness_prior(1.0).unwrap();
+    smooth
+        .add_dof_smoothness_prior(Some(1.0), Some(1.0))
+        .unwrap();
     smooth.add_root_smoothness_prior(1.0, 1.0).unwrap();
     let with_prior = solve_second(&smooth);
     let without_prior = solve_second(&SolverConfig::new(30, 0.0, 0.0, 1e-6));
@@ -95,7 +99,9 @@ fn smoothness_priors_pull_toward_previous_frame() {
 fn reset_forgets_previous_frame() {
     let tree = branching_tree(false);
     let mut config = SolverConfig::new(30, 0.0, 0.0, 1e-6);
-    config.add_dof_smoothness_prior(1e3).unwrap();
+    config
+        .add_dof_smoothness_prior(Some(1e3), Some(1e3))
+        .unwrap();
     let mut solver = SequentialSolver::new(&tree, &config, None).unwrap();
     solver
         .step(

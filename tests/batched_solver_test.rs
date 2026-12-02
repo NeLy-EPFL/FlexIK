@@ -23,7 +23,9 @@ fn matches_independent_single_frame_solves() {
         })
         .collect();
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(1e-3).unwrap();
+    config
+        .add_dof_neutral_prior(Some(1e-3), Some(1e-3))
+        .unwrap();
 
     let batched = BatchedSolver::new(&tree, &config, 4).unwrap();
     let result = batched
@@ -50,7 +52,9 @@ fn rejects_fixed_base_and_smoothness_priors() {
     let config = SolverConfig::default();
     assert!(BatchedSolver::new(&branching_tree(true), &config, 1).is_err());
     let mut smoothness = SolverConfig::default();
-    smoothness.add_dof_smoothness_prior(1.0).unwrap();
+    smoothness
+        .add_dof_smoothness_prior(Some(1.0), Some(1.0))
+        .unwrap();
     assert!(BatchedSolver::new(&branching_tree(false), &smoothness, 1).is_err());
     assert!(BatchedSolver::new(&branching_tree(false), &config, 0).is_err());
 }

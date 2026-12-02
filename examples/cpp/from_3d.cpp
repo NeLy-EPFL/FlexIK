@@ -58,9 +58,9 @@ IkOutput run_ik_from_3d_obs(const std::filesystem::path& body_plan_path,
   // ===== Step 3: Configure the solver ======================================
   auto config = flexik::SolverConfig::create();
   // favor natural poses
-  flexik::unwrap(config->add_dof_neutral_prior(prior_weight));
+  flexik::unwrap(config->add_dof_neutral_prior(prior_weight, std::nullopt));
   // favor smooth motion
-  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight));
+  flexik::unwrap(config->add_dof_smoothness_prior(prior_weight, std::nullopt));
 
   // ===== Step 4: Solve =====================================================
   auto solver = flexik::unwrap(

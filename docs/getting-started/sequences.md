@@ -19,8 +19,8 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
     let mut config = SolverConfig::default();
-    config.add_dof_neutral_prior(1e-3)?;  // favor natural poses
-    config.add_dof_smoothness_prior(1e-3)?;  // favor smooth motion
+    config.add_dof_neutral_prior(Some(1e-3), None)?;  // favor natural poses
+    config.add_dof_smoothness_prior(Some(1e-3), None)?;  // favor smooth motion
     let mut solver = SequentialSolver::new(&tree, &config, None)?;  // None: start at neutral pose
 
     // frames: Vec<Vec<KeypointObservation>>, one inner Vec per frame
@@ -36,8 +36,8 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     tree = flexik.KinematicTree.from_json_file("body_plan.json")
     config = flexik.SolverConfig()
-    config.add_dof_neutral_prior(1e-3)  # favor natural poses
-    config.add_dof_smoothness_prior(1e-3)  # favor smooth motion
+    config.add_dof_neutral_prior(hinge_weight=1e-3)  # favor natural poses
+    config.add_dof_smoothness_prior(hinge_weight=1e-3)  # favor smooth motion
     solver = flexik.SequentialSolver(tree, config)  # starts at neutral pose by default
 
     # frames: list of lists of KeypointObservation, one inner list per frame
@@ -60,8 +60,8 @@ A sequence of frames is given as an `ObservationSequence`. Each frame is a list 
 
     auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
     auto config = flexik::SolverConfig::create();
-    flexik::unwrap(config->add_dof_neutral_prior(1e-3f));  // favor natural poses
-    flexik::unwrap(config->add_dof_smoothness_prior(1e-3f));  // favor smooth motion
+    flexik::unwrap(config->add_dof_neutral_prior(1e-3f, std::nullopt));  // favor natural poses
+    flexik::unwrap(config->add_dof_smoothness_prior(1e-3f, std::nullopt));  // favor smooth motion
     // nullptr: start at neutral pose
     auto solver = flexik::unwrap(flexik::SequentialSolver::create(*tree, *config, nullptr));
 

@@ -6,12 +6,12 @@ use std::sync::Arc;
 use nalgebra::linalg::Cholesky;
 use nalgebra::{DMatrix, DVector, Dyn, SVector, Vector2, Vector3};
 
-use crate::body_plan::KinematicTree;
+use crate::body_plan::{DofType, KinematicTree};
 use crate::error::{Result, bail};
 use crate::forward::{ForwardKinematicsWorkspace, forward_kinematics_unchecked};
 use crate::observation::{KeypointObservation, ObservationSequence, ObservedPosition};
 use crate::priors::{
-    DofNeutralPrior, DofSmoothnessPrior, Priors, RootSmoothnessPrior, RootUprightPrior,
+    DofNeutralPrior, DofSmoothnessPrior, DofWeights, Priors, RootSmoothnessPrior, RootUprightPrior,
 };
 use crate::state::State;
 use crate::utils::is_valid_weight;
@@ -24,7 +24,8 @@ use crate::utils::is_valid_weight;
 /// `add_*` methods, each at most once). No priors by default.
 ///
 /// Copied into each solver on construction. Checked there too: root priors
-/// on a fixed-base tree, and smoothness priors in [`SingleFrameSolver`] or
+/// on a fixed-base tree, DOF priors missing a weight for a DOF type the tree
+/// has, and smoothness priors in [`SingleFrameSolver`] or
 /// [`BatchedSolver`](crate::batched_solver::BatchedSolver), are errors.
 #[derive(Clone, Debug)]
 pub struct SolverConfig {
@@ -46,10 +47,10 @@ impl Default for SolverConfig {
 impl SolverConfig {
     /// - `n_iterations`: maximum number of Gauss-Newton steps per frame.
     /// - `position_tolerance`, `angle_tolerance`: stop early once a step's
-    ///   largest root-position component is at most `position_tolerance` *and*
-    ///   its largest angle component (root rotation and every DOF) is at most
-    ///   `angle_tolerance` (radians). Set both to 0 to always run
-    ///   `n_iterations` steps.
+    ///   largest length component (root position and slide DOFs) is at most
+    ///   `position_tolerance` *and* its largest angle component (root rotation
+    ///   and hinge DOFs) is at most `angle_tolerance` (radians). Set both to 0
+    ///   to always run `n_iterations` steps.
     /// - `damping`: Levenberg-Marquardt damping, relative to the normal
     ///   equations' diagonal (floored at 1). Only for numerical stability, so
     ///   keep it very small (e.g. 1e-6).
@@ -85,12 +86,21 @@ impl SolverConfig {
     }
 
     /// Pulls each DOF toward its [`neutral`](crate::body_plan::Dof::neutral)
-    /// value, with per-DOF weight `weight * Dof::weight_multiplier`. Improves
-    /// robustness to missing or noisy keypoints, but biases the solution
-    /// toward the neutral pose.
-    pub fn add_dof_neutral_prior(&mut self, weight: f32) -> Result<()> {
-        check_weight(weight)?;
-        let prior = DofNeutralPrior { weight };
+    /// value, with per-DOF weight `hinge_weight` or `slide_weight` (by DOF
+    /// type) times `Dof::weight_multiplier`. Improves robustness to missing or
+    /// noisy keypoints, but biases the solution toward the neutral pose.
+    ///
+    /// The two weights are separate since hinge values are angles and slide
+    /// values are lengths. Each is optional, but building a solver fails if
+    /// the tree has a DOF type whose weight is `None`. Pass `Some(0.0)` to
+    /// leave a DOF type unregularized.
+    pub fn add_dof_neutral_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> Result<()> {
+        let weights = dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofNeutralPrior { weights };
         set_once(&mut self.priors.dof_neutral, prior, "DOF neutral")
     }
 
@@ -118,11 +128,17 @@ impl SolverConfig {
     }
 
     /// Pulls each DOF toward its value in the previous frame, with per-DOF
-    /// weight `weight * Dof::weight_multiplier`. Inactive on a sequence's first
-    /// frame.
-    pub fn add_dof_smoothness_prior(&mut self, weight: f32) -> Result<()> {
-        check_weight(weight)?;
-        let prior = DofSmoothnessPrior { weight };
+    /// weight `hinge_weight` or `slide_weight` (by DOF type) times
+    /// `Dof::weight_multiplier`. Inactive on a sequence's first frame. The
+    /// weights follow the same rules as in
+    /// [`add_dof_neutral_prior`](Self::add_dof_neutral_prior).
+    pub fn add_dof_smoothness_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> Result<()> {
+        let weights = dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofSmoothnessPrior { weights };
         set_once(&mut self.priors.dof_smoothness, prior, "DOF smoothness")
     }
 
@@ -149,6 +165,16 @@ fn check_weight(weight: f32) -> Result<()> {
         bail!("prior weights must be finite and non-negative, got {weight}");
     }
     Ok(())
+}
+
+fn dof_weights(hinge: Option<f32>, slide: Option<f32>) -> Result<DofWeights> {
+    if hinge.is_none() && slide.is_none() {
+        bail!("a DOF prior needs a hinge weight, a slide weight, or both");
+    }
+    for weight in [hinge, slide].into_iter().flatten() {
+        check_weight(weight)?;
+    }
+    Ok(DofWeights { hinge, slide })
 }
 
 fn set_once<T>(slot: &mut Option<T>, value: T, name: &str) -> Result<()> {
@@ -203,9 +229,7 @@ pub(crate) struct SolverCore {
 
 impl SolverCore {
     pub fn new(tree: &Arc<KinematicTree>, config: &SolverConfig) -> Result<Self> {
-        if tree.fixed_base() && config.priors.has_root() {
-            bail!("root priors can't be used with a fixed-base tree");
-        }
+        config.priors.check_tree(tree)?;
         let state_dim = tree.state_dim();
         Ok(Self {
             tree: Arc::clone(tree),
@@ -423,11 +447,20 @@ impl SolverCore {
     }
 
     fn has_converged(&self) -> bool {
-        // `delta` starts with the root position (absent for a fixed base),
-        // followed by angles: the root rotation and every DOF.
-        let n_position_dofs = if self.tree.fixed_base() { 0 } else { 3 };
-        let max_position_step = self.delta.rows_range(..n_position_dofs).amax();
-        let max_angle_step = self.delta.rows_range(n_position_dofs..).amax();
+        // `delta` is `[root position, root rotation]` (absent for a fixed
+        // base) followed by the DOFs. Root position and slides are lengths;
+        // root rotation and hinges are angles.
+        let n_root_dofs = self.tree.n_root_dofs();
+        let mut max_position_step = self.delta.rows_range(..n_root_dofs / 2).amax();
+        let mut max_angle_step = self.delta.rows_range(n_root_dofs / 2..n_root_dofs).amax();
+        let dof_steps = self.delta.rows_range(n_root_dofs..);
+        for (&step, &dof_type) in dof_steps.iter().zip(self.tree.dof_types()) {
+            let max_step = match dof_type {
+                DofType::Hinge => &mut max_angle_step,
+                DofType::Slide => &mut max_position_step,
+            };
+            *max_step = max_step.max(step.abs());
+        }
         max_position_step <= self.config.position_tolerance
             && max_angle_step <= self.config.angle_tolerance
     }
@@ -538,5 +571,40 @@ impl SingleFrameSolver {
         Ok(self
             .core
             .solve_frame(state, None, observations, with_grad, with_fk))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nalgebra::UnitQuaternion;
+
+    use crate::body_plan::{Dof, Joint};
+
+    #[test]
+    fn has_converged_checks_slides_against_position_tolerance() {
+        // Fixed base, so `delta` is just `[hinge, slide]`.
+        let joint = |name: &str, parent, dofs| Joint {
+            name: name.to_string(),
+            parent,
+            offset_pos: Vector3::x(),
+            offset_quat: UnitQuaternion::identity(),
+            dofs,
+            weight_multiplier: 1.0,
+        };
+        let dofs = vec![
+            Dof::new(DofType::Hinge, Vector3::z(), 0.0, None, 1.0),
+            Dof::new(DofType::Slide, Vector3::z(), 0.0, None, 1.0),
+        ];
+        let joints = vec![joint("root", None, vec![]), joint("tip", Some(0), dofs)];
+        let tree = KinematicTree::new(joints, true).unwrap();
+        let config = SolverConfig::new(10, 1.0, 0.1, 0.0);
+        let mut core = SolverCore::new(&Arc::new(tree), &config).unwrap();
+        // A slide step within the position tolerance but above the angle one.
+        core.delta = DVector::from_vec(vec![0.0, 0.5]);
+        assert!(core.has_converged());
+        // A hinge step above the angle tolerance.
+        core.delta = DVector::from_vec(vec![0.5, 0.0]);
+        assert!(!core.has_converged());
     }
 }

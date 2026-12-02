@@ -14,7 +14,7 @@ Include `flexik.hpp` to get every type, all in namespace `flexik`. C++-specific 
 
 auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
 auto config = flexik::SolverConfig::create();
-flexik::unwrap(config->add_dof_neutral_prior(1e-3f));
+flexik::unwrap(config->add_dof_neutral_prior(1e-3f, std::nullopt));
 auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(*tree, *config));
 
 auto observations = flexik::KeypointObservationList::create();
