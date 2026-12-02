@@ -35,6 +35,7 @@ pub struct Dof {
     pub axis: Unit<Vector3<f32>>,
     /// Neutral value of the DOF: an angle in radians for a hinge DOF, or a
     /// position for a slide DOF. Also the target of the DOF neutral prior.
+    /// Must be finite.
     pub neutral: f32,
     /// Optional hard limits `[min, max]`. The solver keeps the DOF within them
     /// and finds the best pose within the limits. Unbounded if `None`.
@@ -74,7 +75,7 @@ pub struct Joint {
     /// instead.
     pub parent: Option<usize>,
     /// Offset of the joint from its parent (i.e. length of the body segment
-    /// connecting the parent to this joint).
+    /// connecting the parent to this joint). Must be finite.
     pub offset_pos: Vector3<f32>,
     /// Offset rotation of the joint from its parent.
     pub offset_quat: UnitQuaternion<f32>,
@@ -139,9 +140,10 @@ impl KinematicTree {
     ///
     /// Returns an error unless exactly one joint has no parent, every parent
     /// index is valid, the parent links form a tree (no cycles), joint names
-    /// are unique, every DOF axis is finite and nonzero, every DOF's limits (if
-    /// any) satisfy `min <= max` with no NaN, and every joint and DOF
-    /// `weight_multiplier` is finite and non-negative.
+    /// are unique, every `offset_pos` and DOF `neutral` is finite, every DOF
+    /// axis is finite and nonzero, every DOF's limits (if any) satisfy
+    /// `min <= max` with no NaN, and every joint and DOF `weight_multiplier` is
+    /// finite and non-negative.
     pub fn new(joints: Vec<Joint>, fixed_base: bool) -> Result<Self> {
         let n_joints = joints.len();
 
@@ -165,6 +167,9 @@ impl KinematicTree {
                 }
                 Some(p) => children[p].push(i),
             }
+            if !joint.offset_pos.iter().all(|x| x.is_finite()) {
+                bail!("joint '{}' has a non-finite offset_pos", joint.name);
+            }
             if !is_valid_weight(joint.weight_multiplier) {
                 bail!(
                     "joint '{}' has weight_multiplier {}, but it must be finite and \
@@ -180,6 +185,13 @@ impl KinematicTree {
                          finite and non-negative",
                         joint.name,
                         dof.weight_multiplier
+                    );
+                }
+                if !dof.neutral.is_finite() {
+                    bail!(
+                        "joint '{}' has a DOF with non-finite neutral {}",
+                        joint.name,
+                        dof.neutral
                     );
                 }
                 if !dof.axis.iter().all(|x| x.is_finite()) {

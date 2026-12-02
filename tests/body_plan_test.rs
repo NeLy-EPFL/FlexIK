@@ -73,6 +73,19 @@ fn rejects_invalid_trees() {
             vec![joint("a", None, [0.0; 3], vec![hinge(z * 0.0)])],
         ),
         (
+            "infinite offset_pos",
+            vec![joint("a", None, [f32::INFINITY, 0.0, 0.0], vec![])],
+        ),
+        (
+            "NaN neutral",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![Dof::new(DofType::Hinge, z, f32::NAN, None, 1.0)],
+            )],
+        ),
+        (
             "inverted limits",
             vec![joint("a", None, [0.0; 3], vec![limited_hinge([1.0, -1.0])])],
         ),

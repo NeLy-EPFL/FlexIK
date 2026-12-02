@@ -49,7 +49,7 @@ impl Dof {
     /// - `axis`: rotation or translation axis in the joint's local frame,
     ///   normalized to unit length.
     /// - `neutral`: neutral value (radians for hinges, length for slides), also
-    ///   the target of the DOF neutral prior.
+    ///   the target of the DOF neutral prior. Must be finite.
     /// - `limits`: optional hard limits `(min, max)`. The solver keeps the DOF
     ///   within them and finds the best pose within the limits.
     /// - `weight_multiplier`: static multiplier on every DOF prior's weight
@@ -123,9 +123,9 @@ impl Joint {
     /// - `name`: unique within a tree.
     /// - `parent`: index of the parent joint in the list passed to
     ///   `KinematicTree`, or `None` for the root.
-    /// - `offset_pos`, `offset_quat`: position and rotation (`(w, x, y, z)`,
-    ///   normalized; must be finite and nonzero) of the joint relative to its
-    ///   parent.
+    /// - `offset_pos`, `offset_quat`: position (must be finite) and rotation
+    ///   (`(w, x, y, z)`, normalized; must be finite and nonzero) of the joint
+    ///   relative to its parent.
     /// - `dofs`: applied in order.
     /// - `weight_multiplier`: static multiplier on every observation's weight
     ///   for this joint's keypoint. Must be finite and non-negative.
