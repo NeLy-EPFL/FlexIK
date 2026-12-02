@@ -2,7 +2,7 @@
 
 FlexIK is a fast inverse kinematics library written in Rust, with Python and C++ bindings.
 
-[**Documentation**](https://nely-epfl.github.io/flexik/)
+For users: see [**Documentation**](https://nely-epfl.github.io/flexik/).
 
 ## For developers
 
