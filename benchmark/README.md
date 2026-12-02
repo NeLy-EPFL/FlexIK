@@ -4,10 +4,10 @@ Compares FlexIK's IK solve speed against KDL, Pinocchio, and RBDL, across FlexIK
 
 ## Running it
 
-To run everything at once (assuming every benchmark below is already built/set up on your machine) and regenerate both charts, use `scripts/run_all_benchmarks.sh` – it checks all prerequisites up front and errors out listing whatever's missing before running anything. Otherwise, each language/library's benchmark loops over both bodies on its own and writes one results file per body under `plot/results/`. See:
+First, fetch and build the external libraries (KDL, RBDL, Pinocchio) at pinned versions under `extern/` with `scripts/setup_extern.sh` (needs git, CMake, a C++17 compiler, and uv; takes a few minutes). To run everything at once and regenerate both charts, use `scripts/run_all_benchmarks.sh` – it checks all prerequisites up front and errors out listing whatever's missing before running anything. Otherwise, each language/library's benchmark loops over both bodies on its own (FlexIK's benchmarks also take body names as arguments, e.g. `-- g1` for Rust, to run only those) and writes one results file per body under `plot/results/`. See:
 
 - `flexik_rust/`, `flexik_python/`, `flexik_cpp/` for FlexIK's own three bindings (each directory's own header comment has the exact run command).
-- `extern/{kdl,pinocchio,rbdl}/README.md` for each external library's build and run steps.
+- `extern/{kdl,pinocchio,rbdl}/README.md` for each external library's run steps and modeling notes.
 - `preprocessing/README.md` for how G1's assets are generated; `scripts/generate_fixtures.py` for the fly's.
 
 Once whichever benchmarks you want are run, aggregate everything into a chart and table per body (with `devtools-pyenv`'s shared venv active, for matplotlib/numpy/scipy):

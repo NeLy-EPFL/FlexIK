@@ -241,45 +241,34 @@ double elapsed_us(Clock::time_point t0) {
   return std::chrono::duration<double, std::micro>(Clock::now() - t0).count();
 }
 
-double summarize(const std::string &label, std::vector<double> samples_us) {
+// A latency distribution's summary, in microseconds.
+struct LatencyStats {
+  double mean, median, p95, p99, min, max;
+};
+
+// Prints a latency summary and returns it.
+LatencyStats summarize(const std::string &label, std::vector<double> samples_us) {
   std::sort(samples_us.begin(), samples_us.end());
   size_t n = samples_us.size();
   double mean = std::accumulate(samples_us.begin(), samples_us.end(), 0.0) / n;
   auto pct = [&](double p) { return samples_us[static_cast<size_t>(std::round((n - 1) * p))]; };
+  LatencyStats stats{mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back()};
   std::printf(
       "%-42s n=%-7zu mean=%9.3fus  median=%9.3fus  p95=%9.3fus  p99=%9.3fus  min=%9.3fus  "
       "max=%9.3fus  throughput=%10.1f calls/s\n",
-      label.c_str(), n, mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back(), 1e6 / mean);
-  return mean;
+      label.c_str(), n, mean, stats.median, stats.p95, stats.p99, stats.min, stats.max, 1e6 / mean);
+  return stats;
 }
 
 // -----------------------------------------------------------------------
-// Metric 1: single_frame_latency_us - fresh neutral-pose solve against the
-// fixed synthetic_frames[0] target every call, no warm start.
-std::vector<double> bench_single_frame_latency(RbdlModel &m, const rmath::VectorNd &q_neutral,
-                                                const std::vector<Vec3> &target, int n_calls, int n_warmup,
-                                                double step_tol = kStepTol) {
-  auto cs = build_cs(m, target, step_tol);
-  rmath::VectorNd q_out;
-  for (int i = 0; i < n_warmup; i++) rbdl::InverseKinematics(m.model, q_neutral, cs, q_out);
-
-  std::vector<double> samples;
-  samples.reserve(n_calls);
-  for (int i = 0; i < n_calls; i++) {
-    auto t0 = Clock::now();
-    rbdl::InverseKinematics(m.model, q_neutral, cs, q_out);
-    samples.push_back(elapsed_us(t0));
-  }
-  return samples;
-}
-
-// -----------------------------------------------------------------------
-// Metric 2: single_thread_throughput_fps - warm-started sequential solve
-// over the 300-frame native-rate fixture (frame i seeded from frame i-1's
-// solution).
+// Metrics 1 and 2: single_frame_latency_us and single_thread_throughput_fps -
+// warm-started sequential solve over the tiled native-rate fixture (frame i
+// seeded from frame i-1's solution). Times one pass after an untimed warm-up
+// pass, both starting from the neutral pose. Returns one sample per frame.
+// `step_tol=0` disables early stopping.
 std::vector<double> bench_sequence(RbdlModel &m, const rmath::VectorNd &q_neutral,
-                                    const std::vector<std::vector<Vec3>> &frames) {
-  auto cs = build_cs(m, frames[0]);
+                                    const std::vector<std::vector<Vec3>> &frames, double step_tol = kStepTol) {
+  auto cs = build_cs(m, frames[0], step_tol);
 
   rmath::VectorNd q = q_neutral;
   rmath::VectorNd q_out;
@@ -395,8 +384,8 @@ void run_correctness(RbdlModel &m, const rmath::VectorNd &q_neutral, const Json 
       "README.md.)\n\n");
 }
 
-void write_results_json(const std::string &body, double single_frame_latency_us, double single_frame_latency_max_us,
-                         double single_thread_throughput_fps, double multi_thread_throughput_fps) {
+void write_results_json(const std::string &body, const LatencyStats &latency, const LatencyStats &latency_max,
+                         double multi_thread_throughput_fps) {
   std::filesystem::path out_dir = std::filesystem::path(__FILE__).parent_path() / "../../plot/results";
   std::filesystem::create_directories(out_dir);
   std::ofstream out(out_dir / ("rbdl-" + body + ".json"));
@@ -405,9 +394,12 @@ void write_results_json(const std::string &body, double single_frame_latency_us,
       << "  \"body\": \"" << body << "\",\n"
       << "  \"language\": \"cpp\",\n"
       << "  \"formulation\": \"whole-tree\",\n"
-      << "  \"single_frame_latency_us\": " << single_frame_latency_us << ",\n"
-      << "  \"single_frame_latency_max_us\": " << single_frame_latency_max_us << ",\n"
-      << "  \"single_thread_throughput_fps\": " << single_thread_throughput_fps << ",\n"
+      << "  \"single_frame_latency_us\": " << latency.mean << ",\n"
+      << "  \"single_frame_latency_max_us\": " << latency_max.mean << ",\n"
+      << "  \"single_frame_latency_stats_us\": {\"mean\": " << latency.mean << ", \"median\": " << latency.median
+      << ", \"p95\": " << latency.p95 << ", \"p99\": " << latency.p99 << ", \"min\": " << latency.min
+      << ", \"max\": " << latency.max << "},\n"
+      << "  \"single_thread_throughput_fps\": " << 1e6 / latency.mean << ",\n"
       << "  \"multi_thread_throughput_fps\": " << multi_thread_throughput_fps << ",\n"
       << "  \"multi_thread_n_threads\": " << kNThreads << ",\n"
       << "  \"notes\": \"RBDL's InverseKinematicsConstraintSet solves the joint-space damped "
@@ -464,23 +456,16 @@ int main() {
 
     run_correctness(m, q_neutral, fixtures);
 
-    // Same fixture-derived target used by the Rust/Python/C++ benchmarks.
-    auto target = to_vec3s(fixtures["synthetic_frames"][0]["target_ego"]);
-
-    std::printf("-- single-frame time (latency) --\n");
-    double single_frame_latency_us =
-        summarize("InverseKinematics() (cold)", bench_single_frame_latency(m, q_neutral, target, 10000, 500));
+    std::printf("-- single-frame latency and single-thread throughput (native-rate frames, warm-started) --\n");
+    std::vector<std::vector<Vec3>> native_frames = tiled_sequence(fixtures, kSingleThreadNFrames);
+    LatencyStats latency = summarize("InverseKinematics() (warm)", bench_sequence(m, q_neutral, native_frames));
 
     // step_tol=0 disables early stopping, forcing every solve to run the full
     // max_steps - the worst case if a frame never converges early.
-    std::printf("\n-- single-frame time (latency), early stop disabled (%u steps) --\n", kMaxSteps);
-    double single_frame_latency_max_us = summarize(
-        "InverseKinematics() (forced max steps)", bench_single_frame_latency(m, q_neutral, target, 10000, 500, 0.0));
-
-    std::printf("\n-- single-thread sequence throughput (native-rate frames, warm-started) --\n");
-    std::vector<std::vector<Vec3>> native_frames = tiled_sequence(fixtures, kSingleThreadNFrames);
-    double single_thread_mean_us =
-        summarize("InverseKinematics() (warm)", bench_sequence(m, q_neutral, native_frames));
+    std::printf("\n-- single-frame latency (native-rate frames, warm-started), early stop disabled (%u steps) --\n",
+                kMaxSteps);
+    LatencyStats latency_max =
+        summarize("InverseKinematics() (forced max steps)", bench_sequence(m, q_neutral, native_frames, 0.0));
 
     std::printf("\n-- multi-thread sequence throughput (%zu contiguous chunks, %zu threads) --\n", kNThreads,
                 kNThreads);
@@ -491,8 +476,7 @@ int main() {
     std::printf("n_frames=%-6zu elapsed=%9.3fs  throughput=%10.1f frames/s\n", sequence.size(), elapsed_s,
                 multithread_fps);
 
-    write_results_json(body.name, single_frame_latency_us, single_frame_latency_max_us, 1e6 / single_thread_mean_us,
-                        multithread_fps);
+    write_results_json(body.name, latency, latency_max, multithread_fps);
     std::printf("\nWrote ../../plot/results/rbdl-%s.json\n", body.name);
   }
   return 0;

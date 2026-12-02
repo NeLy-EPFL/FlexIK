@@ -25,6 +25,17 @@ impl ObservationMode {
         Self::OrthographicXY(Arc::new(view.into()))
     }
 
+    /// Weight of the DOF neutral prior, given the body's prior weight. As in
+    /// the `ortho2d` example, it's twice as strong in 2D: with depth
+    /// unobserved, the neutral pose is the main thing keeping each keypoint at
+    /// a plausible depth.
+    pub fn neutral_weight(&self, prior_weight: f32) -> f32 {
+        match self {
+            Self::Position3D => prior_weight,
+            Self::OrthographicXY(_) => 2.0 * prior_weight,
+        }
+    }
+
     /// One frame's observations of `target_ego`.
     pub fn observations(&self, target_ego: &[[f32; 3]]) -> Vec<KeypointObservation> {
         let targets = target_ego.iter().enumerate();

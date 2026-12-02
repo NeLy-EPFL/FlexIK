@@ -11,18 +11,20 @@ use flexik::solver::SingleFrameSolver;
 use flexik::state::State;
 use nalgebra::Vector3;
 
-use crate::fixtures::{Fixtures, RealFrame, SyntheticFrame};
+use crate::fixtures::{RealFrame, SyntheticFrame};
 use crate::observations::ObservationMode;
-use crate::{NEUTRAL_WEIGHT, solver_config};
+use crate::{Body, solver_config};
 
-/// Per-frame RMS and max 3D distance between solved keypoints `solved` (one
-/// per joint, root included) and `target` (root excluded).
-pub(crate) fn residual_stats(solved: &[Vector3<f32>], target: &[[f32; 3]]) -> (f32, f32) {
-    let dists: Vec<f32> = solved[1..]
-        .iter()
-        .zip(target)
-        .map(|(p, &t)| (p - Vector3::from(t)).norm())
-        .collect();
+/// 3D distance between each solved keypoint in `solved` (one per joint, root
+/// included) and its target in `target` (root excluded).
+pub(crate) fn keypoint_distances(solved: &[Vector3<f32>], target: &[[f32; 3]]) -> Vec<f32> {
+    let pairs = solved[1..].iter().zip(target);
+    pairs.map(|(p, &t)| (p - Vector3::from(t)).norm()).collect()
+}
+
+/// Per-frame RMS and max of [`keypoint_distances`].
+fn residual_stats(solved: &[Vector3<f32>], target: &[[f32; 3]]) -> (f32, f32) {
+    let dists = keypoint_distances(solved, target);
     let rms = (dists.iter().map(|d| d * d).sum::<f32>() / dists.len() as f32).sqrt();
     let max = dists.iter().copied().fold(0.0, f32::max);
     (rms, max)
@@ -46,6 +48,7 @@ fn run_synthetic_frames(
     tree: &Arc<KinematicTree>,
     frames: &[SyntheticFrame],
     mode: &ObservationMode,
+    neutral_weight: f32,
 ) -> flexik::Result<()> {
     println!(
         "== Synthetic exact-fit frames (bug hunt), {} ==",
@@ -55,8 +58,9 @@ fn run_synthetic_frames(
         "{:>6} {:>16} {:>16} {:>18} {:>20}",
         "frame", "kpt rms", "kpt max", "angle err deg", "angle err deg (w=0)"
     );
-    let mut default_solver = SingleFrameSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true))?;
-    let mut zero_reg_solver = SingleFrameSolver::new(tree, &solver_config(0.0, true))?;
+    let config = solver_config(neutral_weight, 0.0, true);
+    let mut default_solver = SingleFrameSolver::new(tree, &config)?;
+    let mut zero_reg_solver = SingleFrameSolver::new(tree, &solver_config(0.0, 0.0, true))?;
 
     for (i, frame) in frames.iter().enumerate() {
         let observations = mode.observations(&frame.target_ego);
@@ -84,18 +88,21 @@ fn run_synthetic_frames(
 
 /// Real (noisy) mocap frames, warm-started frame to frame like real usage.
 /// Reports flexik's fit residual and, where the fixtures carry flygym.ik's
-/// reconstruction, the distance to it.
+/// reconstruction, the distance to it. No smoothness prior: these frames are
+/// ~91 ms apart, so the previous frame isn't a good guess of the pose.
 fn run_real_frames(
     tree: &Arc<KinematicTree>,
     frames: &[RealFrame],
     mode: &ObservationMode,
+    neutral_weight: f32,
 ) -> flexik::Result<()> {
     println!(
         "== Real mocap frames (cross-solver vs. flygym.ik), {} ==",
         mode.label()
     );
     let sequence = mode.sequence(frames.iter().map(|f| f.target_ego.as_slice()));
-    let mut solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
+    let config = solver_config(neutral_weight, 0.0, true);
+    let mut solver = SequentialSolver::new(tree, &config, None)?;
     let results = solver.solve(&sequence, false, true)?;
 
     let mut fit_rms = Vec::new();
@@ -137,11 +144,9 @@ fn run_real_frames(
     Ok(())
 }
 
-pub fn run(
-    tree: &Arc<KinematicTree>,
-    fixtures: &Fixtures,
-    mode: &ObservationMode,
-) -> flexik::Result<()> {
-    run_synthetic_frames(tree, &fixtures.synthetic_frames, mode)?;
-    run_real_frames(tree, &fixtures.real_frames, mode)
+pub fn run(body: &Body, mode: &ObservationMode) -> flexik::Result<()> {
+    let neutral_weight = mode.neutral_weight(body.prior_weight);
+    let fixtures = &body.fixtures;
+    run_synthetic_frames(&body.tree, &fixtures.synthetic_frames, mode, neutral_weight)?;
+    run_real_frames(&body.tree, &fixtures.real_frames, mode, neutral_weight)
 }

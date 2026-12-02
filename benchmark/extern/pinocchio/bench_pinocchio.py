@@ -11,8 +11,9 @@ Pinocchio has no built-in general-purpose IK solver, so this script:
   2. Implements its own Gauss-Newton/Levenberg-Marquardt IK loop on top of
      `pin.computeJointJacobians`/`pin.getFrameJacobian`, matching FlexIK's
      own solver (`src/solver.rs`) as closely as possible: position-only 3-row
-     residuals per keypoint, LM diagonal damping, a small neutral-pose
-     Tikhonov prior, and the same early-stopping rule (position/angle delta
+     residuals per keypoint, LM diagonal damping, the same DOF neutral and
+     smoothness priors as FlexIK's benchmarks (which use the examples'
+     settings), and the same early-stopping rule (position/angle delta
      tolerances), capped at `n_iterations`. See `solve_ik` below.
 
 Run with the dedicated Python 3.12 venv (Pinocchio's wheels don't support
@@ -41,17 +42,20 @@ HERE = Path(__file__).resolve().parent
 BENCHMARK_DIR = HERE.parents[1]
 ASSETS_DIR = BENCHMARK_DIR / "assets"
 
-# One body to benchmark: its body plan and matching fixtures file.
+# One body to benchmark: its body plan, matching fixtures file, and the weight
+# of the DOF neutral and smoothness priors (same as FlexIK's benchmarks).
 BODIES = [
     {
         "name": "neuromechfly",
         "body_plan": "../../examples/assets/neuromechfly/body_plan.json",
         "fixtures": "fixtures.json",
+        "prior_weight": 1e-3,
     },
     {
         "name": "g1",
         "body_plan": "../../examples/assets/g1/body_plan.json",
         "fixtures": "fixtures_g1.json",
+        "prior_weight": 1e-2,
     },
 ]
 
@@ -59,7 +63,6 @@ BODIES = [
 # (src/solver.rs) for a fair comparison.
 N_ITERATIONS = 10
 DAMPING = 1e-6
-NEUTRAL_POSE_WEIGHT = 1e-3
 POSITION_TOLERANCE = 1e-3
 ANGLE_TOLERANCE = 1e-3
 
@@ -184,12 +187,23 @@ def build_full_model(body_plan_path):
 # Gauss-Newton/LM inverse kinematics, matching src/solver.rs's math shape.
 # -----------------------------------------------------------------------------
 def solve_ik(
-    model, data, keypoint_frame_ids, target, q0, neutral_q, disable_early_stop=False
+    model,
+    data,
+    keypoint_frame_ids,
+    target,
+    q0,
+    neutral_q,
+    prior_weight,
+    prev_q=None,
+    disable_early_stop=False,
 ):
     """Runs up to `N_ITERATIONS` Gauss-Newton steps from `q0` toward `target`
     (an (n_keypoints, 3) array of world positions, one per
     `keypoint_frame_ids` entry - the thorax has no residual term, matching
     FlexIK's `Missing` convention for the root keypoint).
+
+    Like FlexIK's DOF priors, `prior_weight` pulls the leg DOFs toward
+    `neutral_q` and, if given, toward the previous frame's solution `prev_q`.
 
     `disable_early_stop=True` always runs the full `N_ITERATIONS`, ignoring
     `POSITION_TOLERANCE`/`ANGLE_TOLERANCE` - the worst case if a frame never
@@ -216,10 +230,13 @@ def solve_ik(
             jtj += jac.T @ jac
             jtr += jac.T @ residual
 
-        # Neutral-pose Tikhonov prior on the leg DOFs only (not the root),
-        # matching accumulate_neutral_pose_prior in solver.rs.
-        jtj[idx_dofs, idx_dofs] += NEUTRAL_POSE_WEIGHT
-        jtr[idx_dofs] += NEUTRAL_POSE_WEIGHT * (neutral_q[7:] - q[7:])
+        # DOF neutral and smoothness priors on the leg DOFs only (not the
+        # root), matching src/priors.rs.
+        jtj[idx_dofs, idx_dofs] += prior_weight
+        jtr[idx_dofs] += prior_weight * (neutral_q[7:] - q[7:])
+        if prev_q is not None:
+            jtj[idx_dofs, idx_dofs] += prior_weight
+            jtr[idx_dofs] += prior_weight * (prev_q[7:] - q[7:])
 
         # Levenberg-Marquardt relative damping on the full diagonal.
         diag = np.diagonal(jtj)
@@ -245,7 +262,9 @@ def solve_ik(
 # -----------------------------------------------------------------------------
 # Correctness cross-check (mirrors bench.py's run_correctness, abbreviated).
 # -----------------------------------------------------------------------------
-def run_correctness(model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtures):
+def run_correctness(
+    model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtures, prior_weight
+):
     print("== Synthetic exact-fit frames (bug hunt) ==")
     print(f"{'frame':>6} {'kpt rms':>16} {'kpt max':>16} {'angle err deg':>18}")
     for i, frame in enumerate(fixtures["synthetic_frames"]):
@@ -260,7 +279,9 @@ def run_correctness(model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtu
             ]
         )
 
-        q = solve_ik(model, data, keypoint_frame_ids, target, q_neutral, q_neutral)
+        q = solve_ik(
+            model, data, keypoint_frame_ids, target, q_neutral, q_neutral, prior_weight
+        )
         pin.forwardKinematics(model, data, q)
         pin.updateFramePlacements(model, data)
         solved_pts = np.array([data.oMf[fid].translation for fid in keypoint_frame_ids])
@@ -285,70 +306,76 @@ def run_correctness(model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtu
 # Performance (mirrors perf.rs / flexik_python/bench.py).
 # -----------------------------------------------------------------------------
 def summarize(label, samples_sec):
+    """Prints a latency summary and returns every statistic, in microseconds."""
     samples_us = np.sort(np.array(samples_sec) * 1e6)
     n = len(samples_us)
-    mean = samples_us.mean()
+    median, p95, p99 = np.percentile(samples_us, [50, 95, 99])
+    stats = {
+        "mean": float(samples_us.mean()),
+        "median": float(median),
+        "p95": float(p95),
+        "p99": float(p99),
+        "min": float(samples_us[0]),
+        "max": float(samples_us[-1]),
+    }
     print(
-        f"{label:<42} n={n:<7} mean={mean:>9.3f}us  median={np.median(samples_us):>9.3f}us  "
-        f"p95={np.percentile(samples_us, 95):>9.3f}us  p99={np.percentile(samples_us, 99):>9.3f}us  "
-        f"min={samples_us.min():>9.3f}us  max={samples_us.max():>9.3f}us  "
-        f"throughput={1e6 / mean:>10.1f} calls/s"
+        f"{label:<42} n={n:<7} mean={stats['mean']:>9.3f}us  median={median:>9.3f}us  "
+        f"p95={p95:>9.3f}us  p99={p99:>9.3f}us  "
+        f"min={stats['min']:>9.3f}us  max={stats['max']:>9.3f}us  "
+        f"throughput={1e6 / stats['mean']:>10.1f} calls/s"
     )
-    return mean
+    return stats
 
 
-def bench_single_frame_latency(
+def solve_sequence(
     model,
     data,
     keypoint_frame_ids,
     q_neutral,
-    target,
-    n_calls,
+    prior_weight,
+    targets,
+    disable_early_stop=False,
+    samples=None,
+):
+    """Warm-started sequence solve from the neutral pose: frame i+1's initial q
+    is frame i's converged q, and the smoothness prior pulls toward it, matching
+    FlexIK's `SequentialSolver`. Appends each frame's solve time in seconds to
+    `samples`, if given."""
+    q, prev_q = q_neutral.copy(), None
+    for target in targets:
+        t0 = time.perf_counter()
+        q = solve_ik(
+            model,
+            data,
+            keypoint_frame_ids,
+            target,
+            q,
+            q_neutral,
+            prior_weight,
+            prev_q,
+            disable_early_stop,
+        )
+        if samples is not None:
+            samples.append(time.perf_counter() - t0)
+        prev_q = q
+
+
+def bench_single_thread_sequence(
+    model,
+    data,
+    keypoint_frame_ids,
+    q_neutral,
+    prior_weight,
+    targets,
     disable_early_stop=False,
 ):
-    """One IK solve from the fixed neutral configuration against a fixed
-    target every call (no warm start) - the same fixture-derived target
-    used by the Rust/C++/Python FlexIK benchmarks."""
-    for _ in range(500):
-        solve_ik(
-            model,
-            data,
-            keypoint_frame_ids,
-            target,
-            q_neutral,
-            q_neutral,
-            disable_early_stop,
-        )
-
+    """Times one warm-started sequence solve after an untimed warm-up pass.
+    Returns one sample per frame, in seconds: both the single-frame latency and
+    the single-thread throughput come from these."""
+    args = (model, data, keypoint_frame_ids, q_neutral, prior_weight, targets)
+    solve_sequence(*args, disable_early_stop)
     samples = []
-    for _ in range(n_calls):
-        t0 = time.perf_counter()
-        solve_ik(
-            model,
-            data,
-            keypoint_frame_ids,
-            target,
-            q_neutral,
-            q_neutral,
-            disable_early_stop,
-        )
-        samples.append(time.perf_counter() - t0)
-    return samples
-
-
-def bench_single_thread_sequence(model, data, keypoint_frame_ids, q_neutral, targets):
-    """Warm-started sequence solve: frame i+1's initial q is frame i's
-    converged q, matching SequenceSolver's own warm-starting."""
-    q = q_neutral.copy()
-    for target in targets:
-        q = solve_ik(model, data, keypoint_frame_ids, target, q, q_neutral)
-
-    q = q_neutral.copy()
-    samples = []
-    for target in targets:
-        t0 = time.perf_counter()
-        q = solve_ik(model, data, keypoint_frame_ids, target, q, q_neutral)
-        samples.append(time.perf_counter() - t0)
+    solve_sequence(*args, disable_early_stop, samples)
     return samples
 
 
@@ -366,31 +393,35 @@ SINGLE_THREAD_N_FRAMES = 1000
 _worker_state = {}
 
 
-def _init_worker(body_plan_path):
+def _init_worker(body_plan_path, prior_weight):
     model, keypoint_frame_ids, q_neutral, _, _ = build_full_model(body_plan_path)
     _worker_state["model"] = model
     _worker_state["data"] = model.createData()
     _worker_state["keypoint_frame_ids"] = keypoint_frame_ids
     _worker_state["q_neutral"] = q_neutral
+    _worker_state["prior_weight"] = prior_weight
 
 
 def _solve_chunk(chunk_targets):
-    model = _worker_state["model"]
-    data = _worker_state["data"]
-    keypoint_frame_ids = _worker_state["keypoint_frame_ids"]
-    q_neutral = _worker_state["q_neutral"]
-    q = q_neutral.copy()  # cold start at the chunk's beginning
-    for target in chunk_targets:
-        q = solve_ik(model, data, keypoint_frame_ids, target, q, q_neutral)
-    return None
+    # Cold start at the chunk's beginning.
+    solve_sequence(
+        _worker_state["model"],
+        _worker_state["data"],
+        _worker_state["keypoint_frame_ids"],
+        _worker_state["q_neutral"],
+        _worker_state["prior_weight"],
+        chunk_targets,
+    )
 
 
-def bench_multithread_sequence_throughput(chunks, body_plan_path):
+def bench_multithread_sequence_throughput(chunks, body_plan_path, prior_weight):
     """Solves `len(chunks)` chunks in parallel processes, each warm-started
     within itself but cold at its own start. Measures wall-clock time from
     dispatch to all chunks done."""
     with multiprocessing.Pool(
-        MULTITHREAD_N_PROCESSES, initializer=_init_worker, initargs=(body_plan_path,)
+        MULTITHREAD_N_PROCESSES,
+        initializer=_init_worker,
+        initargs=(body_plan_path, prior_weight),
     ) as pool:
         pool.map(_solve_chunk, chunks)  # warm up (spawns + JITs numpy, etc.)
         t0 = time.perf_counter()
@@ -401,9 +432,8 @@ def bench_multithread_sequence_throughput(chunks, body_plan_path):
 
 def write_results_json(
     body,
-    single_frame_latency_us,
-    single_frame_latency_max_us,
-    single_thread_throughput_fps,
+    latency,
+    latency_max,
     multi_thread_throughput_fps,
 ):
     results = {
@@ -411,15 +441,17 @@ def write_results_json(
         "body": body,
         "language": "python",
         "formulation": "whole-tree",
-        "single_frame_latency_us": single_frame_latency_us,
-        "single_frame_latency_max_us": single_frame_latency_max_us,
-        "single_thread_throughput_fps": single_thread_throughput_fps,
+        "single_frame_latency_us": latency["mean"],
+        "single_frame_latency_max_us": latency_max["mean"],
+        "single_frame_latency_stats_us": latency,
+        "single_thread_throughput_fps": 1e6 / latency["mean"],
         "multi_thread_throughput_fps": multi_thread_throughput_fps,
         "multi_thread_n_threads": MULTITHREAD_N_PROCESSES,
         "notes": (
             "Pinocchio has no built-in IK solver; this benchmarks a hand-written "
-            "Gauss-Newton/LM loop (position-only residuals, LM damping, neutral-"
-            "pose prior, early stopping) on top of pin.computeJointJacobians/"
+            "Gauss-Newton/LM loop (position-only residuals, LM damping, DOF "
+            "neutral and smoothness priors, early stopping) on top of "
+            "pin.computeJointJacobians/"
             "getFrameJacobian, matching FlexIK's SolverConfig::default() math "
             "shape. 'multi-thread' throughput uses multiprocessing (8 separate "
             "processes), not an in-process thread pool, since Python's GIL "
@@ -434,46 +466,41 @@ def write_results_json(
 
 
 def run_performance(
-    body_name, body_plan_path, model, data, keypoint_frame_ids, q_neutral, fixtures
+    body_name,
+    body_plan_path,
+    model,
+    data,
+    keypoint_frame_ids,
+    q_neutral,
+    fixtures,
+    prior_weight,
 ):
     print(f"Pinocchio benchmark (nq={model.nq}, nv={model.nv})\n")
 
-    target = np.array(fixtures["synthetic_frames"][0]["target_ego"])
-    print("-- single-frame time (latency), no warm start --")
-    single_frame_latency_us = summarize(
-        "solve_ik()",
-        bench_single_frame_latency(
-            model, data, keypoint_frame_ids, q_neutral, target, 10_000
-        ),
+    native_targets = [np.array(f["target_ego"]) for f in fixtures["native_rate_frames"]]
+    single_thread_targets = [
+        native_targets[i % len(native_targets)] for i in range(SINGLE_THREAD_N_FRAMES)
+    ]
+    print(
+        "-- single-frame latency and single-thread throughput (native-rate frames, "
+        "warm-started) --"
+    )
+    args = (model, data, keypoint_frame_ids, q_neutral, prior_weight)
+    latency = summarize(
+        "solve_ik() (warm-started)",
+        bench_single_thread_sequence(*args, single_thread_targets),
     )
 
     # Early stop disabled, so every call runs the full N_ITERATIONS - the
     # worst case if a frame never converges early.
     print(
-        f"\n-- single-frame time (latency), early stop disabled ({N_ITERATIONS} iterations) --"
+        f"\n-- single-frame latency (native-rate frames, warm-started), early stop "
+        f"disabled ({N_ITERATIONS} iterations) --"
     )
-    single_frame_latency_max_us = summarize(
+    latency_max = summarize(
         "solve_ik() (forced max iterations)",
-        bench_single_frame_latency(
-            model,
-            data,
-            keypoint_frame_ids,
-            q_neutral,
-            target,
-            10_000,
-            disable_early_stop=True,
-        ),
-    )
-
-    print("\n-- single-thread sequence throughput (native-rate frames, warm start) --")
-    native_targets = [np.array(f["target_ego"]) for f in fixtures["native_rate_frames"]]
-    single_thread_targets = [
-        native_targets[i % len(native_targets)] for i in range(SINGLE_THREAD_N_FRAMES)
-    ]
-    single_thread_mean_us = summarize(
-        "solve_ik() (warm-started)",
         bench_single_thread_sequence(
-            model, data, keypoint_frame_ids, q_neutral, single_thread_targets
+            *args, single_thread_targets, disable_early_stop=True
         ),
     )
 
@@ -489,20 +516,16 @@ def run_performance(
         for p in range(MULTITHREAD_N_PROCESSES)
     ]
     total_frames = sum(len(c) for c in chunks)
-    elapsed = bench_multithread_sequence_throughput(chunks, body_plan_path)
+    elapsed = bench_multithread_sequence_throughput(
+        chunks, body_plan_path, prior_weight
+    )
     multithread_fps = total_frames / elapsed
     print(
         f"solve (multiprocess)                n_frames={total_frames:<6} elapsed={elapsed * 1e3:>9.3f}ms  "
         f"throughput={multithread_fps:>10.1f} frames/s"
     )
 
-    write_results_json(
-        body_name,
-        single_frame_latency_us,
-        single_frame_latency_max_us,
-        1e6 / single_thread_mean_us,
-        multithread_fps,
-    )
+    write_results_json(body_name, latency, latency_max, multithread_fps)
     print(f"\nWrote ../../plot/results/pinocchio-{body_name}.json")
 
 
@@ -525,7 +548,16 @@ if __name__ == "__main__":
         )
         data = model.createData()
 
-        run_correctness(model, data, keypoint_frame_ids, q_neutral, dof_signs, fixtures)
+        prior_weight = body["prior_weight"]
+        run_correctness(
+            model,
+            data,
+            keypoint_frame_ids,
+            q_neutral,
+            dof_signs,
+            fixtures,
+            prior_weight,
+        )
         run_performance(
             body["name"],
             body_plan_path,
@@ -534,4 +566,5 @@ if __name__ == "__main__":
             keypoint_frame_ids,
             q_neutral,
             fixtures,
+            prior_weight,
         )

@@ -10,8 +10,8 @@ Reads, both under results/:
     benchmark)
   - flexik-rust-2d-xyview-neuromechfly.json (written by this repo's Rust 2D
     benchmark)
-  - errors-neuromechfly.json (per-frame fit-residual distributions for both,
-    see `../flexik_rust/src/errors.rs`)
+  - errors-neuromechfly.json (per-frame mean fit residuals for both, over the
+    native-rate recording, see `../flexik_rust/src/errors.rs`)
 
 Writes results/comparison-2d.{pdf,svg}. Usage (with devtools-pyenv/'s shared
 venv active):
@@ -204,7 +204,7 @@ def draw_error_kde(ax, errors):
 
     n = len(errors[OBSERVATIONS[0]])
     ax.set_title(
-        f"Fit-residual distribution (per-frame average, n={n} real mocap frames)"
+        f"Fit-residual distribution (per-frame mean, n={n} consecutive mocap frames)"
     )
     ax.set_xlabel("3D distance from solved pose to target (model units)")
     ax.set_ylabel("density")
@@ -236,7 +236,7 @@ def plot_chart(results, errors):
     fig, axes = plt.subplots(
         n_panels,
         1,
-        figsize=(6, 1.35 * len(METRICS) + (3.2 if errors else 0)),
+        figsize=(8, 1.35 * len(METRICS) + (3.2 if errors else 0)),
         gridspec_kw={"height_ratios": height_ratios},
     )
     fig.subplots_adjust(hspace=1.6, left=0.16, right=0.97, top=0.90, bottom=0.08)
