@@ -1,6 +1,6 @@
 [project]
 site_name = "FlexIK"
-site_description = "Fast inverse kinematics library"
+site_description = "Fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings"
 site_url = "https://nely-epfl.github.io/FlexIK/"
 
 repo_url = "https://github.com/NeLy-EPFL/FlexIK"

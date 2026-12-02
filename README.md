@@ -3,6 +3,6 @@
   <img alt="FlexIK" src="docs/assets/logo/flexik_logo_light.png" width="500">
 </picture>
 
-FlexIK is a fast whole-body inverse kinematics library written in Rust, with Python and C++ bindings.
+FlexIK is a fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings.
 
 See the [**documentation**](https://nely-epfl.github.io/FlexIK/) for installation, usage, and [development](https://nely-epfl.github.io/FlexIK/technical/development/).

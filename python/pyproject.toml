@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "flexik"
 # Taken from python/Cargo.toml by maturin.
 dynamic = ["version"]
-description = "Fast and flexible inverse kinematics library"
+description = "Fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
