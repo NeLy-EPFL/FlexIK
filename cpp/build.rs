@@ -23,5 +23,8 @@ fn main() {
     let docs_urls = Default::default();
     diplomat_tool::r#gen(&entry, "cpp", &generated_dir, &docs_urls, config, true).unwrap();
 
+    // Not `include/flexik`: this script rewrites it, so cargo would rerun it on
+    // every build. If you delete the generated headers but keep `target/`,
+    // run `cargo clean -p flexik-cpp` to regenerate them.
     println!("cargo:rerun-if-changed=src");
 }
