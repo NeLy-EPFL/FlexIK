@@ -1,6 +1,5 @@
 """Tests for `flexik.torch` (the PyTorch `SolveIK` autograd.Function and its
-`FlexIKSolve` nn.Module wrapper). Uses the two-joint chain from
-tests/test_bindings.py.
+`FlexIKSolve` nn.Module wrapper), on the planar arm built by `planar_arm`.
 
 Skips entirely if PyTorch isn't installed (it's an optional dependency; see
 pyproject.toml's `[torch]` extra).
@@ -12,6 +11,7 @@ docs/getting-started/installation.md):
     pytest tests/
 """
 
+import functools
 import math
 import subprocess
 import sys
@@ -28,17 +28,23 @@ import flexik.torch as qtorch  # noqa: E402
 torch.set_default_dtype(torch.float64)
 
 
-def chain(joint_weight_multipliers=(1, 1, 1, 1), joint2_bend=None):
-    """The two-joint chain from tests/test_bindings.py, with the given
-    per-joint `weight_multiplier`s. If `joint2_bend` is given, `joint2`'s
-    limited DOF is replaced by a fixed rotation of that angle."""
+def planar_arm(joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None):
+    """An arm in the xy plane: `root` -> `joint1` -> `joint2` -> `tip`, with
+    unit-length links along x. `joint1` and `joint2` each rotate about z, and
+    `joint2` is limited to [-0.5, 0.5]. `joint_weight_multipliers` sets each
+    joint's `weight_multiplier`.
+
+    If `joint2_fixed_angle` is given, `joint2` has no DOF and is instead fixed
+    at that angle (via its `offset_quat`). A `joint2` stuck at its limit should
+    behave exactly like an arm with `joint2` fixed at that limit."""
     hinge = flexik.Dof(axis=(0, 0, 1))
-    limited = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
-    names, dofs = ["root", "joint1", "joint2", "tip"], [[], [hinge], [limited], []]
+    hinge_with_limits = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
+    names = ["root", "joint1", "joint2", "tip"]
+    dofs = [[], [hinge], [hinge_with_limits], []]
     offset_quats = [(1, 0, 0, 0)] * 4
-    if joint2_bend is not None:
+    if joint2_fixed_angle is not None:
         dofs[2] = []
-        half = joint2_bend / 2
+        half = joint2_fixed_angle / 2
         offset_quats[2] = (math.cos(half), 0, 0, math.sin(half))
     joints = [
         flexik.Joint(
@@ -67,9 +73,9 @@ def batched_solver(tree, neutral_weight=0.0, **kwargs):
     return flexik.BatchedSolver(tree, config)
 
 
-def chain_positions(angles):
-    """`(len(angles), 4, 3)` keypoint positions of the chain with DOF values
-    `angles[i]` in item `i`."""
+def arm_keypoint_positions(angles):
+    """`(len(angles), 4, 3)` keypoint positions of `planar_arm()` with DOF values
+    `angles[i]` in sample `i`."""
     return torch.tensor(
         [
             [
@@ -88,7 +94,7 @@ def chain_positions(angles):
 
 
 def cameras():
-    """Two pinhole cameras 5 units above the chain, looking down, offset along
+    """Two pinhole cameras 5 units above the arm, looking down, offset along
     x. A pinhole projection depends on depth, unlike an orthographic one."""
     rot = np.diag([1.0, -1.0, -1.0])
     return [
@@ -109,9 +115,9 @@ ANGLES = [(0.3, 0.2), (0.35, 0.15), (0.25, 0.25)]
 
 
 def test_forward_recovers_pose():
-    positions = chain_positions([(0.4, 0.3)])
+    positions = arm_keypoint_positions([(0.4, 0.3)])
     dof_values, root_pos, root_quat = qtorch.SolveIK.apply(
-        batched_solver(chain()), positions, torch.ones(1, 4)
+        batched_solver(planar_arm()), positions, torch.ones(1, 4)
     )
     assert dof_values[0].tolist() == pytest.approx([0.4, 0.3], abs=1e-3)
     assert root_pos[0].tolist() == pytest.approx([0, 0, 0], abs=1e-3)
@@ -132,7 +138,9 @@ def gradcheck(solver, positions, weights, projections=None, eps=1e-3):
 
 def test_gradcheck_3d():
     weights = torch.ones(len(ANGLES), 4)
-    assert gradcheck(batched_solver(chain()), chain_positions(ANGLES), weights)
+    assert gradcheck(
+        batched_solver(planar_arm()), arm_keypoint_positions(ANGLES), weights
+    )
 
 
 def test_gradcheck_rotated_root():
@@ -142,74 +150,81 @@ def test_gradcheck_rotated_root():
     rot_z = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     c, s = math.cos(0.7), math.sin(0.7)
     rot_x = torch.tensor([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
-    positions = chain_positions(ANGLES) @ (rot_x @ rot_z).T
+    positions = arm_keypoint_positions(ANGLES) @ (rot_x @ rot_z).T
     weights = torch.ones(len(ANGLES), 4)
-    assert gradcheck(batched_solver(chain()), positions, weights)
+    assert gradcheck(batched_solver(planar_arm()), positions, weights)
 
 
 def test_gradcheck_with_nonuniform_weights_and_multipliers():
     """Both the observation weights and the joints' `weight_multiplier`s must
     be folded into the gradient."""
-    tree = chain(joint_weight_multipliers=(1.0, 2.5, 1.0, 0.3))
+    tree = planar_arm(joint_weight_multipliers=(1.0, 2.5, 1.0, 0.3))
     weights = torch.ones(len(ANGLES), 4)
     weights[:, 0] = 0.7
     weights[:, 2] = 1.3
-    assert gradcheck(batched_solver(tree), chain_positions(ANGLES), weights)
+    assert gradcheck(batched_solver(tree), arm_keypoint_positions(ANGLES), weights)
 
 
 def test_gradcheck_two_cameras():
     projections = cameras()
-    positions = project(chain_positions(ANGLES), projections)
+    positions = project(arm_keypoint_positions(ANGLES), projections)
     weights = torch.ones(len(ANGLES), len(projections), 4)
     # Pixel observations are about 100 times larger than world positions, so
     # this eps is a comparable perturbation.
-    solver = batched_solver(chain())
+    solver = batched_solver(planar_arm())
     assert gradcheck(solver, positions, weights, projections, eps=1e-1)
 
 
-def test_dof_at_limit_acts_as_rigid_joint():
-    """Targets bend `joint2` past its limit of 0.5 in absolute value, so the
-    solve holds it at the limit. Its gradient must then be zero, and every
-    other output's gradient must match a chain whose `joint2` is rigidly bent
-    by that limit.
+def solve_and_differentiate(tree, positions):
+    """Solves for one sample observed at `positions` (shape `(1, 4, 3)`, all
+    weights 1). Returns `(dof_values, root_pos, root_quat)` and each one's
+    Jacobian w.r.t. `positions`, from `SolveIK`'s backward pass."""
 
-    Compared against that chain rather than finite differences: an unreachable
-    target leaves a residual, and the backward pass drops the Gauss-Newton
-    second-order term, which is exact only at zero residual. That error (the
-    same with or without limits) would otherwise dominate."""
-    angles = [(0.3, 0.52), (0.2, 0.7), (0.3, -0.53)]
-    weights = torch.ones(1, 4)
-    for target in angles:
-        bend = math.copysign(0.5, target[1])
-        positions = chain_positions([target]).requires_grad_(True)
-        limited = qtorch.SolveIK.apply(batched_solver(chain()), positions, weights)
-        dof_values, root_pos, root_quat = limited
-        assert dof_values[0, 1].item() == bend
-        rigid_solver = batched_solver(chain(joint2_bend=bend))
-        rigid = qtorch.SolveIK.apply(rigid_solver, positions, weights)
-        torch.testing.assert_close(dof_values[:, :1], rigid[0], atol=1e-5, rtol=0)
+    def solve(positions):
+        return qtorch.SolveIK.apply(batched_solver(tree), positions, torch.ones(1, 4))
 
-        # A random linear function of the outputs, with the limited and rigid
-        # chains' shared outputs weighted alike.
-        torch.manual_seed(0)
-        w_dofs, w_pos, w_quat = torch.randn(2), torch.randn(3), torch.randn(4)
-        (grad_limited,) = torch.autograd.grad(
-            (dof_values[0] @ w_dofs + root_pos[0] @ w_pos + root_quat[0] @ w_quat),
-            positions,
+    return solve(positions), torch.autograd.functional.jacobian(solve, positions)
+
+
+def test_dof_at_limit_acts_as_fixed_joint():
+    """The observations ask for a `joint2` angle beyond its limit, so the solve
+    holds `joint2` at the limit. A small change to the observations then can't
+    move `joint2`, so the arm must behave exactly like one whose `joint2` is
+    fixed at that angle: same solution, same Jacobians, and a zero Jacobian
+    for `joint2` itself.
+
+    Finite differences can't check this: the backward pass drops the
+    Gauss-Newton second-order term, which is exact only when the observations
+    can be fit perfectly, and here they can't."""
+    for joint2_target, joint2_limit in [(0.7, 0.5), (-0.6, -0.5)]:
+        positions = arm_keypoint_positions([(0.3, joint2_target)])
+        (dofs, pos, quat), (dofs_jac, pos_jac, quat_jac) = solve_and_differentiate(
+            planar_arm(), positions
         )
-        (grad_rigid,) = torch.autograd.grad(
-            (rigid[0][0] @ w_dofs[:1] + rigid[1][0] @ w_pos + rigid[2][0] @ w_quat),
-            positions,
+        fixed_arm = planar_arm(joint2_fixed_angle=joint2_limit)
+        (fixed_dofs, fixed_pos, fixed_quat), fixed_jacobians = solve_and_differentiate(
+            fixed_arm, positions
         )
-        torch.testing.assert_close(grad_limited, grad_rigid, atol=1e-4, rtol=0)
+        fixed_dofs_jac, fixed_pos_jac, fixed_quat_jac = fixed_jacobians
+
+        assert dofs[0, 1].item() == joint2_limit
+        assert torch.all(dofs_jac[0, 1] == 0)
+        # The arm's DOFs are `(joint1, joint2)`; the fixed arm's are `(joint1,)`.
+        close = functools.partial(torch.testing.assert_close, atol=1e-4, rtol=0)
+        close(dofs[:, :1], fixed_dofs)
+        close(dofs_jac[:, :1], fixed_dofs_jac)
+        close(pos, fixed_pos)
+        close(pos_jac, fixed_pos_jac)
+        close(quat, fixed_quat)
+        close(quat_jac, fixed_quat_jac)
 
 
-def test_mixed_batch_matches_items_solved_alone():
-    """Only items with a DOF at a limit take the reduced adjoint solve, so a
-    batch mixing them with unclamped items must give each item the gradient it
-    gets when solved alone."""
-    angles = [(0.3, 0.2), (0.3, 0.52), (0.25, 0.25), (0.3, -0.53)]
-    solver, weights = batched_solver(chain()), torch.ones(1, 4)
+def test_mixed_batch_matches_samples_solved_alone():
+    """`backward` re-solves only the samples with a DOF at a limit. In a batch
+    mixing them with other samples, each sample must get the same gradient as
+    when solved alone."""
+    target_angles = [(0.3, 0.2), (0.3, 0.52), (0.25, 0.25), (0.3, -0.53)]
+    solver, weights = batched_solver(planar_arm()), torch.ones(1, 4)
 
     def grad(positions):
         positions = positions.clone().requires_grad_(True)
@@ -219,8 +234,8 @@ def test_mixed_batch_matches_items_solved_alone():
         (dof_values.sum() + root_pos.sum() + root_quat.sum()).backward()
         return positions.grad
 
-    positions = chain_positions(angles)
-    alone = torch.cat([grad(positions[i : i + 1]) for i in range(len(angles))])
+    positions = arm_keypoint_positions(target_angles)
+    alone = torch.cat([grad(positions[i : i + 1]) for i in range(len(target_angles))])
     torch.testing.assert_close(grad(positions), alone)
 
 
@@ -230,12 +245,12 @@ def test_invalid_item_gets_zero_gradient_not_nan():
     zero (not NaN/Inf), while a well-posed item in the same batch still gets
     a real gradient."""
     positions = torch.zeros(2, 4, 3)
-    positions[1] = chain_positions([(0.3, 0.2)])[0]
+    positions[1] = arm_keypoint_positions([(0.3, 0.2)])[0]
     positions.requires_grad_(True)
     weights = torch.zeros(2, 4)
     weights[1] = 1.0  # only item 1 is observed
 
-    solver = batched_solver(chain())
+    solver = batched_solver(planar_arm())
     dof_values, root_pos, root_quat = qtorch.SolveIK.apply(solver, positions, weights)
     (dof_values.sum() + root_pos.sum() + root_quat.sum()).backward()
 
@@ -248,13 +263,13 @@ def test_weights_requires_grad_raises():
     weights = torch.ones(1, 4, requires_grad=True)
     with pytest.raises(ValueError, match="weights"):
         qtorch.SolveIK.apply(
-            batched_solver(chain()), chain_positions(ANGLES[:1]), weights
+            batched_solver(planar_arm()), arm_keypoint_positions(ANGLES[:1]), weights
         )
 
 
 def test_flexiksolve_module_matches_solveik():
-    solver, projections = batched_solver(chain()), cameras()
-    positions = project(chain_positions([(0.4, 0.3)]), projections)
+    solver, projections = batched_solver(planar_arm()), cameras()
+    positions = project(arm_keypoint_positions([(0.4, 0.3)]), projections)
     weights = torch.ones(1, len(projections), 4)
 
     from_module = qtorch.FlexIKSolve(solver, projections)(positions, weights)
