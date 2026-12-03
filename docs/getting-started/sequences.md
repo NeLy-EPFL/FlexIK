@@ -2,7 +2,7 @@
 
 Real tracking data is typically a sequence of frames depicting continuous motion, so the previous frame's solved pose is almost always an excellent starting guess for the next one. FlexIK's `SequentialSolver` automates this warm-starting, so the solver almost always converges faster. Knowing the previous frame also enables the smoothness priors (`add_dof_smoothness_prior`/`add_root_smoothness_prior`, see ["Priors"](single-frame.md#priors)), which favor smooth motion over frame-to-frame jitter.
 
-Complete programs fitting a recorded trajectory in each language are available in [`examples/`](https://github.com/NeLy-EPFL/flexik/tree/main/examples).
+Complete programs fitting a recorded trajectory in each language are available in [`examples/`](https://github.com/NeLy-EPFL/FlexIK/tree/main/examples).
 
 ## Solving a whole sequence in one call
 

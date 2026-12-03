@@ -54,7 +54,7 @@ Define each projection (e.g., each camera) once and pass it to every observation
     ...
     ```
 
-These observations are then passed to any solver, exactly like 3D ones. See the `from_cameras` and `ortho2d` programs in [`examples/`](https://github.com/NeLy-EPFL/flexik/tree/main/examples) for complete examples.
+These observations are then passed to any solver, exactly like 3D ones. See the `from_cameras` and `ortho2d` programs in [`examples/`](https://github.com/NeLy-EPFL/FlexIK/tree/main/examples) for complete examples.
 
 !!! tip "Weighting 2D observations"
     Residuals of 2D observations are in pixels rather than world units, so they are typically much larger than 3D residuals for the same pose error. To keep the same balance with the priors as for 3D observations, scale their weights down accordingly: roughly by `(distance / focal_length) ** 2` for a pinhole camera at `distance` from the body, or `1 / scale ** 2` for an orthographic view.

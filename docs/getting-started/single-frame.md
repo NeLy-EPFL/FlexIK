@@ -19,7 +19,7 @@ On top of the keypoint observations, the solver config can hold optional **prior
 - **`add_dof_smoothness_prior(hinge_weight, slide_weight)`/`add_root_smoothness_prior(position_weight, rotation_weight)`:** pull the DOFs/root pose toward the previous frame's. These only make sense for [sequences of frames](sequences.md), so a single-frame solver rejects them.
 
 !!! tip
-    The right prior weights depend on the units of the body plan (an error of 1 in meters is very different from 1 in millimeters). In the [examples](https://github.com/NeLy-EPFL/flexik/tree/main/examples), `1e-2` works well for a humanoid robot in meters and `1e-3` for a fly in millimeters.
+    The right prior weights depend on the units of the body plan (an error of 1 in meters is very different from 1 in millimeters). In the [examples](https://github.com/NeLy-EPFL/FlexIK/tree/main/examples), `1e-2` works well for a humanoid robot in meters and `1e-3` for a fly in millimeters.
 
 The example below loads a body plan, then creates a solver with the default iteration settings plus a neutral pose prior, and a state initialized to the neutral pose:
 

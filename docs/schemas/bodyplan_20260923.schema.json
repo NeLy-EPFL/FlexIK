@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://nely-epfl.github.io/flexik/schemas/bodyplan_20260923.schema.json",
+  "$id": "https://nely-epfl.github.io/FlexIK/schemas/bodyplan_20260923.schema.json",
   "title": "Body Plan",
   "description": "Definition of a kinematic tree with joints and degrees of freedom.",
   "type": "object",

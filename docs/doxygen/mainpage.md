@@ -1,6 +1,6 @@
 # FlexIK C++ bindings
 
-The C++ bindings of FlexIK, a fast forward and inverse kinematics library written in Rust. They are generated from the Rust API by [Diplomat](https://github.com/rust-diplomat/diplomat), with the same types, methods and argument names, so the [Rust](../../rust/flexik/index.html) and [Python](../../python/) docs apply too. See the [FlexIK documentation](https://nely-epfl.github.io/flexik/) for installation, and `examples/cpp/` for complete programs.
+The C++ bindings of FlexIK, a fast and flexible whole-body inverse kinematics library written in Rust. They are generated from the Rust API by [Diplomat](https://github.com/rust-diplomat/diplomat), with the same types, methods and argument names, so the [Rust](../../rust/flexik/index.html) and [Python](../../python/) docs apply too. See the [FlexIK documentation](https://nely-epfl.github.io/FlexIK/) for installation, and `examples/cpp/` for complete programs.
 
 Include `flexik.hpp` to get every type, all in namespace `flexik`. C++-specific conventions:
 

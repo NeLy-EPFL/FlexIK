@@ -1,6 +1,6 @@
 [package]
 name = "flexik-cpp"
-description = "C++ bindings for the FlexIK inverse kinematics library"
+description = "C++ bindings for FlexIK, a fast and flexible whole-body inverse kinematics library"
 version = "0.1.0"
 license = "MIT"
 edition = "2024"

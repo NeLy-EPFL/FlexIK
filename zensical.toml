@@ -1,10 +1,10 @@
 [project]
 site_name = "FlexIK"
-site_description = "Fast inverse kinematics library"
-site_url = "https://nely-epfl.github.io/flexik/"
+site_description = "Fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings"
+site_url = "https://nely-epfl.github.io/FlexIK/"
 
-repo_url = "https://github.com/NeLy-EPFL/flexik"
-repo_name = "NeLy-EPFL/flexik"
+repo_url = "https://github.com/NeLy-EPFL/FlexIK"
+repo_name = "NeLy-EPFL/FlexIK"
 edit_uri = "edit/main/docs/"
 
 nav = [
@@ -23,6 +23,7 @@ nav = [
     ] },
   { "Technical information" = [
       { "Benchmarks" = "technical/benchmarks.md" },
+      { "Development" = "technical/development.md" },
       # { "Technical paper & citation" = "technical/paper.md" },
     ] },
 ]

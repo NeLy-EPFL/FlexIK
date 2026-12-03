@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "flexik"
 # Taken from python/Cargo.toml by maturin.
 dynamic = ["version"]
-description = "Fast and flexible inverse kinematics library"
+description = "Fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -25,9 +25,9 @@ classifiers = [
 torch = ["torch"]
 
 [project.urls]
-Documentation = "https://nely-epfl.github.io/flexik/"
-Repository = "https://github.com/NeLy-EPFL/flexik"
-Issues = "https://github.com/NeLy-EPFL/flexik/issues"
+Documentation = "https://nely-epfl.github.io/FlexIK/"
+Repository = "https://github.com/NeLy-EPFL/FlexIK"
+Issues = "https://github.com/NeLy-EPFL/FlexIK/issues"
 
 [tool.maturin]
 module-name = "flexik"
