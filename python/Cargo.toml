@@ -1,16 +1,19 @@
 [package]
-name = "quickik-python"
-description = "Python bindings for the QuickIK inverse kinematics library"
+name = "flexik-python"
+description = "Python bindings for FlexIK, a fast and flexible whole-body inverse kinematics library"
 version = "0.1.0"
+license = "MIT"
+repository = "https://github.com/NeLy-EPFL/FlexIK"
 edition = "2024"
 publish = false
 
 [lib]
-name = "quickik"
+name = "flexik"
 crate-type = ["cdylib"]
 
 [dependencies]
-quickik_core = { package = "quickik", path = ".." }
+flexik_core = { package = "flexik", path = ".." }
 nalgebra = "0.35"
-pyo3 = { version = "0.29", features = ["extension-module"] }
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"] }
 numpy = "0.29.0"
+pyo3-log = "0.13"

@@ -2,24 +2,24 @@
 the fly's `benchmark/assets/fixtures.json` (see
 `benchmark/scripts/generate_fixtures.py`'s docstring): `synthetic_frames`
 (exact-fit correctness check), `real_frames` (a sparse, diverse spread of
-poses -- no cross-solver reconstruction fields, unlike the fly's, since G1
+poses - no cross-solver reconstruction fields, unlike the fly's, since G1
 has no independent reference IK solver to check against), and
 `native_rate_frames` (a contiguous window for the warm-start throughput
 benchmark).
 
 `real_frames`/`native_rate_frames` come from the *raw* LAFAN1 motion capture
-(see `../assets/g1_raw/README.md` for where the BVH file comes from) --
+(see `../assets/g1_raw/README.md` for where the BVH file comes from) -
 retargeting a human skeleton onto a robot with different proportions is
 itself an inverse-kinematics problem, so this benchmark does that retarget
 with the same IK solvers it's comparing, rather than starting from a
 third-party dataset that already solved it. `BVH_TO_G1` maps each raw BVH
 joint to the G1 keypoint(s) anatomically nearest it (multiple keypoints often
-share one BVH joint, since G1 expands a single anatomical joint -- e.g. the
-hip -- into 3 single-DOF nodes that a human skeleton doesn't distinguish);
+share one BVH joint, since G1 expands a single anatomical joint - e.g. the
+hip - into 3 single-DOF nodes that a human skeleton doesn't distinguish);
 `compute_scale` rescales the human's positions by its overall leg-length
 ratio to G1's so targets are roughly G1-sized. This is a coarse, uniform
 rescale, not a proper retarget (which would need per-limb scaling and joint
-limit awareness) -- the resulting residual is expected to be larger than the
+limit awareness) - the resulting residual is expected to be larger than the
 fly's own real fixtures, precisely because it's real: a human's proportions
 don't match G1's, so no solver will ever fit these targets exactly, the same
 way none of them fits the fly's real mocap exactly.
@@ -27,14 +27,14 @@ way none of them fits the fly's real mocap exactly.
 `target_ego` here means the same thing as `generate_fixtures.py`'s own
 `ego()`: a keypoint's world position expressed relative to one *fixed*
 reference (root position + rotation), captured once per fixture group and
-reused for every frame in that group -- not per-frame recentering (see that
+reused for every frame in that group - not per-frame recentering (see that
 script's `thorax_world_pos`/`thorax_world_mat`, captured once outside its
 per-frame loop). G1's root pose genuinely varies frame to frame (a walking
 human's pelvis really does translate and turn), whereas the fly benchmark's
-synthetic construction happens to hold the thorax fixed throughout -- so this
+synthetic construction happens to hold the thorax fixed throughout - so this
 benchmark exercises real floating-base tracking under warm-starting in a way
 the fly one doesn't. The root keypoint itself is still always given `Missing`
-at solve time (that's a harness-side convention, not a fixtures one -- see
+at solve time (that's a harness-side convention, not a fixtures one - see
 `build_observations` in each of the 6 harnesses), matching the fly exactly.
 
 Usage (with devtools-pyenv/'s shared venv active):
@@ -73,7 +73,7 @@ BVH_TO_G1_AXES = R.from_euler("x", 90, degrees=True)
 # Each raw BVH joint -> the G1 keypoint(s) anatomically nearest it. G1 expands
 # every anatomical joint into one single-DOF node per axis (see
 # g1_body_plan.py's docstring), so several keypoints often share one BVH
-# landmark -- e.g. the hip's 3 rotational DOFs are all close to "LeftUpLeg".
+# landmark - e.g. the hip's 3 rotational DOFs are all close to "LeftUpLeg".
 BVH_TO_G1 = {
     "LeftUpLeg": ["left_hip_pitch", "left_hip_roll", "left_hip_yaw"],
     "LeftLeg": ["left_knee"],
@@ -251,11 +251,11 @@ def main():
                 "target_ego lists one [x,y,z] per non-root body-plan joint, in the "
                 "same order as g1_body_plan.json's joints[1:] (i.e. excluding the "
                 "free-floating 'pelvis' root, which has no independent mocap "
-                "keypoint -- feed it Missing, same convention as the fly's "
+                "keypoint - feed it Missing, same convention as the fly's "
                 "fixtures.json). real_frames/native_rate_frames come from a raw "
                 "human motion capture recording rescaled onto G1's proportions "
                 "(see g1_fixtures.py's module docstring), not from a third-party "
-                f"retargeting -- expect a real, nonzero fit residual. scale={scale:.4f}."
+                f"retargeting - expect a real, nonzero fit residual. scale={scale:.4f}."
             ),
         },
         "leg_joint_names": keypoint_names,

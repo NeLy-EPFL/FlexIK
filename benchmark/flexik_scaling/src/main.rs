@@ -1,0 +1,40 @@
+//! Weak-scaling sweep for `SequentialSolver::solve_parallel` on NeuroMechFly:
+//! each worker gets one `SEGMENT_LEN`-frame chunk, so total work grows with
+//! the worker count and ideal scaling keeps the elapsed time constant. Sweeps
+//! 1/2/4/8/16 workers in one run and writes
+//! `../plot/results/flexik-scaling.json` for `../plot/plot_scaling.py`.
+
+use flexik_benchmark::observations::ObservationMode;
+use flexik_benchmark::perf::{
+    SEGMENT_LEN, bench_multithread_throughput, tiled_native_rate_sequence,
+};
+use flexik_benchmark::{Body, sequence_config, write_results_json};
+
+const N_WORKERS_SWEEP: [usize; 5] = [1, 2, 4, 8, 16];
+
+fn main() -> flexik::Result<()> {
+    let body = Body::load("neuromechfly")?;
+    let mode = ObservationMode::Position3D;
+    let config = sequence_config(&body, &mode, true);
+
+    let mut points = Vec::new();
+    for n_workers in N_WORKERS_SWEEP {
+        let n_frames = SEGMENT_LEN * n_workers;
+        let frames = &body.fixtures.native_rate_frames;
+        let sequence = tiled_native_rate_sequence(frames, n_frames, &mode);
+        let elapsed = bench_multithread_throughput(&body.tree, &config, &sequence, n_workers)?;
+        let throughput_fps = n_frames as f64 / elapsed.as_secs_f64();
+        println!(
+            "n_workers={n_workers:<3} n_frames={n_frames:<6} elapsed={elapsed:>9.3?}  \
+             throughput={throughput_fps:>10.1} frames/s",
+        );
+        points.push(serde_json::json!({
+            "n_threads": n_workers,
+            "total_frames": n_frames,
+            "elapsed_s": elapsed.as_secs_f64(),
+            "throughput_fps": throughput_fps,
+        }));
+    }
+    write_results_json("flexik-scaling", &points.into());
+    Ok(())
+}

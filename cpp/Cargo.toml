@@ -1,18 +1,22 @@
 [package]
-name = "quickik-cpp"
-description = "C++ bindings for the QuickIK inverse kinematics library"
+name = "flexik-cpp"
+description = "C++ bindings for FlexIK, a fast and flexible whole-body inverse kinematics library"
 version = "0.1.0"
+license = "MIT"
 edition = "2024"
 publish = false
 
 [lib]
-name = "quickik_cpp"
+name = "flexik_cpp"
 crate-type = ["staticlib"]
 
 [dependencies]
-cxx = "1"
-quickik_core = { package = "quickik", path = ".." }
-nalgebra = "0.35"
+bytemuck = "1"
+diplomat = "0.16"
+diplomat-runtime = "0.16"
+log = "0.4"
+nalgebra = { version = "0.35", features = ["convert-bytemuck"] }
+flexik_core = { package = "flexik", path = ".." }
 
 [build-dependencies]
-cxx-build = "1"
+diplomat-tool = "0.16"

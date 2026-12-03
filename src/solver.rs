@@ -1,331 +1,619 @@
-//! This module implements a Gauss-Newton solver for inverse kinematics.
+//! Solver configuration, per-frame results, the Gauss-Newton core shared by all
+//! solvers, and [`SingleFrameSolver`].
 
-use nalgebra::{DMatrix, DVector, Vector3};
+use std::sync::Arc;
 
-use crate::body_plan::KinematicTree;
-use crate::forward::{ForwardKinematicsWorkspace, evaluate_fwdkin};
-use crate::observation::{KeypointObservation, Mapper3Dto2D, NoMapper};
+use nalgebra::linalg::Cholesky;
+use nalgebra::{DMatrix, DVector, Dyn, SVector, Vector2, Vector3};
+
+use crate::body_plan::{DofType, KinematicTree};
+use crate::error::{Result, bail};
+use crate::forward::{ForwardKinematicsWorkspace, forward_kinematics_unchecked};
+use crate::observation::{KeypointObservation, ObservationSequence, ObservedPosition};
+use crate::priors::{
+    DofNeutralPrior, DofSmoothnessPrior, Priors, RootSmoothnessPrior, RootUprightPrior,
+};
 use crate::state::State;
+use crate::utils::is_valid_weight;
 
-/// Configuration for the inverse kinematics solver.
-#[derive(Clone, Copy, Debug)]
-pub struct SolverConfig<M: Mapper3Dto2D = NoMapper> {
-    /// Fixed number of Gauss-Newton steps per solve.
-    pub n_iterations: usize,
-    /// Weight of Tikhonov regularization term pulling every joint angle toward
-    /// the neutral pose, multiplied together with each DOF's own
-    /// [`Dof::weight_scaler`]. This regularization term improves robustness
-    /// when keypoints are missing or noisy, but can also bias the solution away
-    /// from the true pose.
-    ///
-    /// [`Dof::weight_scaler`]: crate::body_plan::Dof::weight_scaler
-    pub neutral_weight: f32,
-    /// Stop iterating early once an update step's largest root-position
-    /// component drops below this value, *and* the largest angle update drops
-    /// below [`angle_tolerance`](Self::angle_tolerance). In other words,
-    /// `n_iterations` acts as a maximum cap rather than a fixed step count.
-    /// This is useful for warm-started frames, which may converge much sooner.
-    /// Set to 0 to disable early termination.
-    ///
-    /// [`Missing`]: crate::observation::KeypointObservation::Missing
-    pub position_tolerance: f32,
-    /// See [`position_tolerance`](Self::position_tolerance). Specified in
-    /// radians.
-    pub angle_tolerance: f32,
-    /// Levenberg-Marquardt damping added to the normal equations' diagonal.
-    /// This term is used only to improve numerical stability and should be set
-    /// to a very small number (e.g. 1e-6).
-    pub damping: f32,
-    /// Mapper used to project every [`Position2D`] observation. `None` if
-    /// keypoint observations will be provided in 3D.
-    ///
-    /// [`Position2D`]: crate::observation::KeypointObservation::Position2D
-    pub mapper: Option<M>,
+// =============================================================================
+//  Configuration
+// =============================================================================
+
+/// Iteration settings (fixed at construction) plus priors (added with the
+/// `add_*` methods, each at most once). No priors by default.
+///
+/// Copied into each solver on construction. Checked there too: root priors
+/// on a fixed-base tree, DOF priors missing a weight for a DOF type the tree
+/// has, and smoothness priors in [`SingleFrameSolver`] or
+/// [`BatchedSolver`](crate::batched_solver::BatchedSolver), are errors.
+#[derive(Clone, Debug)]
+pub struct SolverConfig {
+    n_iterations: usize,
+    position_tolerance: f32,
+    angle_tolerance: f32,
+    damping: f32,
+    pub(crate) priors: Priors,
 }
 
-impl<M: Mapper3Dto2D> Default for SolverConfig<M> {
+impl Default for SolverConfig {
+    /// `n_iterations = 10`, `position_tolerance = 1e-3`,
+    /// `angle_tolerance = 1e-3`, `damping = 1e-6`, no priors.
     fn default() -> Self {
-        SolverConfig {
-            n_iterations: 10,
-            damping: 1e-6,
-            neutral_weight: 1e-3,
-            position_tolerance: 1e-3,
-            angle_tolerance: 1e-3,
-            mapper: None,
-        }
+        Self::new(10, 1e-3, 1e-3, 1e-6)
     }
 }
 
-/// The inverse kinematics solver.
-///
-/// Generic over the mapper `M` used to project 3D positions and Jacobians to
-/// 2D for [`Position2D`] observations. Set to [`NoMapper`] if observations
-/// are given in 3D (default). The mapper is fixed once upon construction, so
-/// each solver can only accept one type of observation.
-///
-/// [`Position2D`]: crate::observation::KeypointObservation::Position2D
-pub struct Solver<M: Mapper3Dto2D = NoMapper> {
-    workspace: ForwardKinematicsWorkspace,
-    /// Cached from the kinematic tree at construction time: `0` for a
-    /// fixed-base tree, [`N_ROOT_DOFS`](crate::body_plan::N_ROOT_DOFS)
-    /// otherwise.
-    n_root_dofs: usize,
-    neutral_joint_angles: Vec<f32>,
-    /// Per-DOF [`Dof::weight_scaler`](crate::body_plan::Dof::weight_scaler),
-    /// same indexing as `neutral_joint_angles`.
-    dof_weight_scalers: Vec<f32>,
-    /// Per-keypoint [`Joint::weight_scaler`](crate::body_plan::Joint::weight_scaler),
-    /// one per joint/keypoint in tree order.
-    joint_weight_scalers: Vec<f32>,
-    jtj: DMatrix<f32>,
-    jtr: DVector<f32>,
-    /// Gauss-Newton update step, reused across iterations and solved into in
-    /// place by `Cholesky::solve_mut` to avoid a per-iteration allocation.
-    delta: DVector<f32>,
-    /// Per-keypoint Jacobian buffer in compact form: shape is 3 x state_dim,
-    /// but nonzero columns are moved to the left, and the rest is ignored.
-    jacobian_buffer: DMatrix<f32>,
-    /// Per-keypoint projected-2D-Jacobian scratch buffer (shape 2 x
-    /// state_dim), same compact-column convention as `jacobian_buffer`. Only
-    /// written/read for `Position2D` observations.
-    jacobian_2d_buffer: DMatrix<f32>,
-    pub config: SolverConfig<M>,
+impl SolverConfig {
+    /// - `n_iterations`: maximum number of Gauss-Newton steps per frame.
+    /// - `position_tolerance`, `angle_tolerance`: stop early once a step's
+    ///   largest length component (root position and slide DOFs) is at most
+    ///   `position_tolerance` *and* its largest angle component (root rotation
+    ///   and hinge DOFs) is at most `angle_tolerance` (radians). Set both to 0
+    ///   to always run `n_iterations` steps.
+    /// - `damping`: Levenberg-Marquardt damping, relative to the normal
+    ///   equations' diagonal (floored at 1). Only for numerical stability, so
+    ///   keep it very small (e.g. 1e-6).
+    pub fn new(
+        n_iterations: usize,
+        position_tolerance: f32,
+        angle_tolerance: f32,
+        damping: f32,
+    ) -> Self {
+        Self {
+            n_iterations,
+            position_tolerance,
+            angle_tolerance,
+            damping,
+            priors: Priors::default(),
+        }
+    }
+
+    pub fn n_iterations(&self) -> usize {
+        self.n_iterations
+    }
+
+    pub fn position_tolerance(&self) -> f32 {
+        self.position_tolerance
+    }
+
+    pub fn angle_tolerance(&self) -> f32 {
+        self.angle_tolerance
+    }
+
+    pub fn damping(&self) -> f32 {
+        self.damping
+    }
+
+    /// Pulls each DOF toward its [`neutral`](crate::body_plan::Dof::neutral)
+    /// value, with per-DOF weight `hinge_weight` or `slide_weight` (by DOF
+    /// type) times `Dof::weight_multiplier`. Improves robustness to missing or
+    /// noisy keypoints, but biases the solution toward the neutral pose.
+    ///
+    /// The two weights are separate since hinge values are angles and slide
+    /// values are lengths. Each is optional, but building a solver fails if
+    /// the tree has a DOF type whose weight is `None`. Pass `Some(0.0)` to
+    /// leave a DOF type unregularized.
+    pub fn add_dof_neutral_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> Result<()> {
+        check_dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofNeutralPrior {
+            hinge_weight,
+            slide_weight,
+        };
+        set_once(&mut self.priors.dof_neutral, prior, "DOF neutral")
+    }
+
+    /// Pulls the root's local `body_up` axis toward the world-frame `world_up`
+    /// (e.g. +z, or a tilted vector on a slope), leaving rotation about the up
+    /// axis free. Both vectors are normalized.
+    pub fn add_root_upright_prior(
+        &mut self,
+        weight: f32,
+        body_up: Vector3<f32>,
+        world_up: Vector3<f32>,
+    ) -> Result<()> {
+        check_weight(weight)?;
+        let (Some(body_up), Some(world_up)) =
+            (body_up.try_normalize(0.0), world_up.try_normalize(0.0))
+        else {
+            bail!("body_up and world_up must be nonzero");
+        };
+        let prior = RootUprightPrior {
+            weight,
+            body_up,
+            world_up,
+        };
+        set_once(&mut self.priors.root_upright, prior, "root upright")
+    }
+
+    /// Pulls each DOF toward its value in the previous frame, with per-DOF
+    /// weight `hinge_weight` or `slide_weight` (by DOF type) times
+    /// `Dof::weight_multiplier`. Inactive on a sequence's first frame. The
+    /// weights follow the same rules as in
+    /// [`add_dof_neutral_prior`](Self::add_dof_neutral_prior).
+    pub fn add_dof_smoothness_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> Result<()> {
+        check_dof_weights(hinge_weight, slide_weight)?;
+        let prior = DofSmoothnessPrior {
+            hinge_weight,
+            slide_weight,
+        };
+        set_once(&mut self.priors.dof_smoothness, prior, "DOF smoothness")
+    }
+
+    /// Pulls the root position and rotation toward the previous frame's, with
+    /// separate weights since their units differ (length vs radians). Inactive
+    /// on a sequence's first frame.
+    pub fn add_root_smoothness_prior(
+        &mut self,
+        position_weight: f32,
+        rotation_weight: f32,
+    ) -> Result<()> {
+        check_weight(position_weight)?;
+        check_weight(rotation_weight)?;
+        let prior = RootSmoothnessPrior {
+            position_weight,
+            rotation_weight,
+        };
+        set_once(&mut self.priors.root_smoothness, prior, "root smoothness")
+    }
 }
 
-impl<M: Mapper3Dto2D> Solver<M> {
-    pub fn new(kinematic_tree: &KinematicTree, config: SolverConfig<M>) -> Self {
-        // Populate neutral joint angles, per-DOF weight scalers, and
-        // per-joint weight scalers
-        let mut neutral_joint_angles = vec![0.0; kinematic_tree.n_dofs()];
-        let mut dof_weight_scalers = vec![1.0; kinematic_tree.n_dofs()];
-        let mut joint_weight_scalers = Vec::with_capacity(kinematic_tree.n_joints());
-        for joint in &kinematic_tree.joints {
-            joint_weight_scalers.push(joint.weight_scaler);
-            for (i, dof) in joint.dofs.iter().enumerate() {
-                neutral_joint_angles[joint.dof_offset + i] = dof.neutral;
-                dof_weight_scalers[joint.dof_offset + i] = dof.weight_scaler;
-            }
-        }
+fn check_weight(weight: f32) -> Result<()> {
+    if !is_valid_weight(weight) {
+        bail!("prior weights must be finite and non-negative, got {weight}");
+    }
+    Ok(())
+}
 
-        // Create workspace and preallocate buffers for normal equations
-        let state_dim = kinematic_tree.state_dim();
-        Self {
-            workspace: ForwardKinematicsWorkspace::new(kinematic_tree),
-            n_root_dofs: kinematic_tree.n_root_dofs(),
-            neutral_joint_angles,
-            dof_weight_scalers,
-            joint_weight_scalers,
+fn check_dof_weights(hinge_weight: Option<f32>, slide_weight: Option<f32>) -> Result<()> {
+    if hinge_weight.is_none() && slide_weight.is_none() {
+        bail!("a DOF prior needs a hinge weight, a slide weight, or both");
+    }
+    for weight in [hinge_weight, slide_weight].into_iter().flatten() {
+        check_weight(weight)?;
+    }
+    Ok(())
+}
+
+fn set_once<T>(slot: &mut Option<T>, value: T, name: &str) -> Result<()> {
+    if slot.is_some() {
+        bail!("a {name} prior was already added");
+    }
+    *slot = Some(value);
+    Ok(())
+}
+
+// =============================================================================
+//  Results
+// =============================================================================
+
+/// One frame's converged pose and, optionally, its linearization.
+#[derive(Clone, Debug)]
+pub struct SolverResult {
+    pub state: State,
+    /// World-frame keypoint positions at `state`, in joint order. `Some` if
+    /// and only if the solve had `with_fk: true`.
+    pub keypoint_pos: Option<Vec<Vector3<f32>>>,
+    /// Residual Jacobian `(n_rows, state_dim)`: one row block per observation,
+    /// in the frame's input order, 3 rows for a 3D observation and 2 for a 2D
+    /// one (already mapped through its projection). Weight-0 observations get
+    /// rows too. Evaluated at the returned `state`. `Some` if and only if the
+    /// solve had `with_grad: true`.
+    pub jacobian: Option<DMatrix<f32>>,
+    /// Cholesky factorization of the normal-equations matrix (priors and
+    /// damping included) at the same linearization as `jacobian`. `Some` if
+    /// and only if the solve had `with_grad: true` and that matrix was
+    /// positive-definite. It covers every DOF, including those at one of
+    /// their limits. For implicit differentiation, treat those as constants
+    /// (drop their rows and columns) as `flexik.torch` does, since they don't
+    /// move when the observations change slightly.
+    pub cholesky_l: Option<Cholesky<f32, Dyn>>,
+}
+
+// =============================================================================
+//  Gauss-Newton core
+// =============================================================================
+
+/// The Gauss-Newton solver shared by all public solvers: one per thread, since
+/// it owns its scratch buffers.
+#[derive(Clone)]
+pub(crate) struct SolverCore {
+    tree: Arc<KinematicTree>,
+    config: SolverConfig,
+    fk: ForwardKinematicsWorkspace,
+    jtj: DMatrix<f32>,
+    jtr: DVector<f32>,
+    delta: DVector<f32>,
+    /// Scratch for one 2D observation's projected compact Jacobian.
+    jacobian_2d: Vec<Vector2<f32>>,
+}
+
+impl SolverCore {
+    pub fn new(tree: &Arc<KinematicTree>, config: &SolverConfig) -> Result<Self> {
+        config.priors.check_tree(tree)?;
+        let state_dim = tree.state_dim();
+        Ok(Self {
+            tree: Arc::clone(tree),
+            config: config.clone(),
+            fk: ForwardKinematicsWorkspace::new(tree),
             jtj: DMatrix::zeros(state_dim, state_dim),
             jtr: DVector::zeros(state_dim),
             delta: DVector::zeros(state_dim),
-            jacobian_buffer: DMatrix::zeros(3, state_dim),
-            jacobian_2d_buffer: DMatrix::zeros(2, state_dim),
-            config,
-        }
+            jacobian_2d: vec![Vector2::zeros(); tree.max_n_upstream()],
+        })
     }
 
-    /// Runs `self.config.n_iterations` Gauss-Newton steps in place on
-    /// `state`, given observations for all  keypoints (although the observation
-    /// type may be [`Missing`] for some).
-    ///
-    /// [`Missing`]: crate::observation::KeypointObservation::Missing
-    pub fn solve(&mut self, state: &mut State, observations: &[KeypointObservation]) {
-        assert_eq!(
-            observations.len(),
-            state.kinematic_tree.n_joints(),
-            "observations.len() must equal kinematic_tree.n_joints()"
-        );
+    pub fn tree(&self) -> &Arc<KinematicTree> {
+        &self.tree
+    }
 
-        let state_dim = state.state_dim();
-        for _ in 0..self.config.n_iterations {
-            evaluate_fwdkin(&mut self.workspace, state);
+    pub fn config(&self) -> &SolverConfig {
+        &self.config
+    }
 
-            // See the matching comment in forward.rs: `Matrix::fill` is ~60x
-            // slower than filling the underlying contiguous storage directly.
-            self.jtj.as_mut_slice().fill(0.0);
-            self.jtr.as_mut_slice().fill(0.0);
-            for (k, obs) in observations.iter().enumerate() {
-                if matches!(obs, KeypointObservation::Missing) {
-                    continue;
-                }
-                let relevant_idxs = &self.workspace.relevant_dof_idxs_by_joint[k];
-                // Gather this keypoint's nonzero Jacobian columns (root's
-                // N_ROOT_DOFS plus its own ancestor DOFs). Everywhere else is 0.
-                for (col, &state_idx) in relevant_idxs.iter().enumerate() {
-                    for row in 0..3 {
-                        self.jacobian_buffer[(row, col)] =
-                            self.workspace.kpt_jacobian[(3 * k + row, state_idx)];
-                    }
-                }
-                accumulate_keypoint_residual(
-                    obs,
-                    self.config.mapper.as_ref(),
-                    &self.workspace.kpt_positions[k],
-                    &self.jacobian_buffer,
-                    &mut self.jacobian_2d_buffer,
-                    self.joint_weight_scalers[k],
-                    relevant_idxs,
-                    &mut self.jtj,
-                    &mut self.jtr,
-                );
-            }
+    pub fn check_state(&self, state: &State) -> Result<()> {
+        state.check_tree(&self.tree, "solver")
+    }
 
-            accumulate_neutral_pose_prior(
-                state,
-                &self.neutral_joint_angles,
-                &self.dof_weight_scalers,
-                self.config.neutral_weight,
-                &mut self.jtj,
-                &mut self.jtr,
+    pub fn check_observations(&self, observations: &[KeypointObservation]) -> Result<()> {
+        let max_joint_idx = observations.iter().map(|o| o.joint_idx).max();
+        if let Some(idx) = max_joint_idx
+            && idx >= self.tree.n_joints()
+        {
+            bail!(
+                "observation of joint {idx}, but the tree has {} joints",
+                self.tree.n_joints()
             );
+        }
+        // A negative or NaN weight would make `jtj` indefinite or NaN, so the
+        // Cholesky solve would fail and the solve stop silently.
+        if let Some(obs) = observations.iter().find(|o| !is_valid_weight(o.weight)) {
+            bail!(
+                "observation of joint {} has weight {}, but weights must be finite \
+                 and non-negative",
+                obs.joint_idx,
+                obs.weight
+            );
+        }
+        Ok(())
+    }
 
-            // Levenberg-Marquardt-style relative damping to improve numerical
-            // stability. `max(1.0)` does two independent jobs, not just one:
-            // - Scales damping up when J^T J's diagonal is large (e.g.
-            //   coordinates in real pixel units, which can run into the
-            //   thousands), so a tiny fixed `damping` isn't swamped and left
-            //   numerically meaningless.
-            // - Floors damping when a DOF's diagonal entry is small or near
-            //   zero (weakly- or entirely-unconstrained DOFs -- routine, and
-            //   unrelated to coordinate units/scale: it happens whenever few
-            //   keypoints constrain a DOF, and is exercised directly by any
-            //   config with `neutral_weight: 0.0`), so damping doesn't vanish right
-            //   when it's most needed to keep the Cholesky decomposition
-            //   well-conditioned.
-            for i in 0..state_dim {
-                self.jtj[(i, i)] += self.config.damping * self.jtj[(i, i)].max(1.0);
-            }
+    pub fn check_sequence(&self, sequence: &ObservationSequence) -> Result<()> {
+        for frame in sequence.frames() {
+            self.check_observations(frame)?;
+        }
+        Ok(())
+    }
 
-            // The Cholesky decomposer requires owning the matrix by value
-            // (because it runs memory-optimized in-place operations). However,
-            // self.jtj is passed via self which is given by mutable reference,
-            // so Rust doesn't allow us to move it out of self.
-            // Solution: Replace self.jtj with an empty placeholder matrix, move
-            // the real jtj matrix into the Cholesky decomposer, and then move
-            // the result back to self.jtj.
-            // Because Cholesky does in-place math, the owned "jtj" matrix
-            // contains garbage value after decomposition. But this is fine
-            // because jtj is zeroed at the start of each solver iteration.
-            let jtj_owned = std::mem::replace(&mut self.jtj, DMatrix::zeros(0, 0));
-            match nalgebra::linalg::Cholesky::new(jtj_owned) {
-                Some(chol) => {
-                    self.delta.copy_from(&self.jtr);
-                    chol.solve_mut(&mut self.delta);
-                    self.jtj = chol.unpack();
-                }
-                None => {
-                    // Not positive-definite (numerically unstable): no
-                    // update this iteration. This can happen when no keypoint
-                    // is observed (even if some are observed, the root might
-                    // be underconstrained and matches the targets exactly).
-                    self.jtj = DMatrix::zeros(state_dim, state_dim);
-                    self.delta.as_mut_slice().fill(0.0);
-                }
-            };
+    /// Runs up to `n_iterations` Gauss-Newton steps on `state` in place.
+    /// Arguments must already be checked against the tree.
+    pub fn solve_frame(
+        &mut self,
+        state: &mut State,
+        prev_state: Option<&State>,
+        observations: &[KeypointObservation],
+        with_grad: bool,
+        with_fk: bool,
+    ) -> SolverResult {
+        for _ in 0..self.config.n_iterations {
+            forward_kinematics_unchecked(&mut self.fk, state);
+            self.build_normal_equations(state, prev_state, observations);
+            self.hold_dofs_at_limits(state);
+            self.solve_normal_equations();
             state.apply_delta(&self.delta);
-
-            if self.has_converged(&self.delta) {
+            if self.has_converged() {
                 break;
             }
         }
+
+        // Both outputs below are evaluated at the returned state.
+        if with_fk || with_grad {
+            forward_kinematics_unchecked(&mut self.fk, state);
+        }
+        let keypoint_pos = with_fk.then(|| self.fk.keypoint_positions().to_vec());
+        let (jacobian, cholesky_l) = if with_grad {
+            self.linearize(state, prev_state, observations)
+        } else {
+            (None, None)
+        };
+        SolverResult {
+            state: state.clone(),
+            keypoint_pos,
+            jacobian,
+            cholesky_l,
+        }
     }
 
-    fn has_converged(&self, delta: &DVector<f32>) -> bool {
-        // Positions: delta[0..n_root_position_dofs] is root position -- empty
-        // for a fixed-base tree (n_root_dofs == 0), since it has no root
-        // position state at all.
-        let n_root_position_dofs = self.n_root_dofs.min(3);
-        let max_abs_position_delta = delta
-            .rows(0, n_root_position_dofs)
-            .iter()
-            .fold(0.0f32, |acc, &x| acc.max(x.abs()));
-        // Angles: the rest -- root rotation (if any) plus every DOF angle.
-        let max_abs_angle_delta = delta
-            .rows(n_root_position_dofs, delta.len() - n_root_position_dofs)
-            .iter()
-            .fold(0.0f32, |acc, &x| acc.max(x.abs()));
-        max_abs_position_delta <= self.config.position_tolerance
-            && max_abs_angle_delta <= self.config.angle_tolerance
+    #[inline(never)]
+    fn linearize(
+        &mut self,
+        state: &State,
+        prev_state: Option<&State>,
+        observations: &[KeypointObservation],
+    ) -> (Option<DMatrix<f32>>, Option<Cholesky<f32, Dyn>>) {
+        self.build_normal_equations(state, prev_state, observations);
+        let jacobian = self.residual_jacobian(observations);
+        (Some(jacobian), Cholesky::new(self.jtj.clone()))
+    }
+
+    fn build_normal_equations(
+        &mut self,
+        state: &State,
+        prev_state: Option<&State>,
+        observations: &[KeypointObservation],
+    ) {
+        // `fill` on the contiguous slice is much faster than the generic
+        // `Matrix::fill`.
+        self.jtj.as_mut_slice().fill(0.0);
+        self.jtr.as_mut_slice().fill(0.0);
+
+        let tree = &*self.tree;
+        for obs in observations {
+            let j = obs.joint_idx;
+            let weight = obs.weight * tree.joint_weight_multipliers()[j];
+            if weight == 0.0 {
+                continue;
+            }
+            let state_indices = tree.upstream_state_indices(j);
+            let jacobian_3d = self.fk.keypoint_jacobian(j);
+            let keypoint_pos = self.fk.keypoint_positions()[j];
+            match &obs.position {
+                ObservedPosition::Position3D(obs_pos) => {
+                    let residual = obs_pos - keypoint_pos;
+                    accumulate_observation(
+                        jacobian_3d,
+                        &residual,
+                        weight,
+                        state_indices,
+                        &mut self.jtj,
+                        &mut self.jtr,
+                    );
+                }
+                ObservedPosition::Position2D(obs_pos, projection) => {
+                    let (pos_2d, d_pos2d_d_pos3d) = projection.project(&keypoint_pos);
+                    let jacobian_2d = &mut self.jacobian_2d[..jacobian_3d.len()];
+                    for (column_2d, column_3d) in jacobian_2d.iter_mut().zip(jacobian_3d) {
+                        *column_2d = d_pos2d_d_pos3d * column_3d;
+                    }
+                    let residual = obs_pos - pos_2d;
+                    accumulate_observation(
+                        jacobian_2d,
+                        &residual,
+                        weight,
+                        state_indices,
+                        &mut self.jtj,
+                        &mut self.jtr,
+                    );
+                }
+            }
+        }
+
+        let priors = &self.config.priors;
+        priors.accumulate(tree, state, prev_state, &mut self.jtj, &mut self.jtr);
+
+        // Relative Levenberg-Marquardt damping. `max(1.0)` both scales damping
+        // up when the diagonal is large (e.g. pixel units), so it isn't
+        // swamped, and floors it when a DOF is weakly or not at all
+        // constrained, so it doesn't vanish when it's needed most.
+        let damping = self.config.damping;
+        for i in 0..self.jtj.nrows() {
+            self.jtj[(i, i)] += damping * self.jtj[(i, i)].max(1.0);
+        }
+    }
+
+    /// Holds every DOF that is at one of its limits and pushed further past it
+    /// (`jtr` is the descent direction) fixed for this step, by turning its row
+    /// and column of `jtj` into the identity's and its `jtr` entry into 0. The
+    /// other DOFs' step then accounts for it staying put. Clamping alone, after
+    /// a step that assumed it could move, would converge the other DOFs to the
+    /// wrong pose: not the optimum within the limits.
+    fn hold_dofs_at_limits(&mut self, state: &State) {
+        let n_root_dofs = self.tree.n_root_dofs();
+        let dofs = state.dof_values.iter().zip(self.tree.dof_limits());
+        for (i, (&value, limits)) in dofs.enumerate() {
+            let Some([min, max]) = *limits else {
+                continue;
+            };
+            let s = n_root_dofs + i;
+            if (value <= min && self.jtr[s] < 0.0) || (value >= max && self.jtr[s] > 0.0) {
+                self.jtj.row_mut(s).fill(0.0);
+                self.jtj.column_mut(s).fill(0.0);
+                self.jtj[(s, s)] = 1.0;
+                self.jtr[s] = 0.0;
+            }
+        }
+    }
+
+    /// Solves the normal equations into `self.delta` via an in-place Cholesky
+    /// decomposition, overwriting `self.jtj`. If `jtj` isn't positive-definite,
+    /// `self.delta` is zero (no update).
+    fn solve_normal_equations(&mut self) {
+        // `Cholesky::new` takes the matrix by value, so move `jtj` out and put
+        // the factor back afterwards (both without allocating).
+        let jtj = std::mem::replace(&mut self.jtj, DMatrix::zeros(0, 0));
+        match Cholesky::new(jtj) {
+            Some(cholesky) => {
+                self.delta.copy_from(&self.jtr);
+                cholesky.solve_mut(&mut self.delta);
+                self.jtj = cholesky.unpack();
+            }
+            None => {
+                // Can happen e.g. when nothing is observed and no prior
+                // constrains the state.
+                let state_dim = self.tree.state_dim();
+                self.jtj = DMatrix::zeros(state_dim, state_dim);
+                self.delta.as_mut_slice().fill(0.0);
+            }
+        }
+    }
+
+    fn has_converged(&self) -> bool {
+        // `delta` is `[root position, root rotation]` (absent for a fixed
+        // base) followed by the DOFs. Root position and slides are lengths;
+        // root rotation and hinges are angles.
+        let n_root_dofs = self.tree.n_root_dofs();
+        let mut max_position_step = self.delta.rows_range(..n_root_dofs / 2).amax();
+        let mut max_angle_step = self.delta.rows_range(n_root_dofs / 2..n_root_dofs).amax();
+        let dof_steps = self.delta.rows_range(n_root_dofs..);
+        for (&step, &dof_type) in dof_steps.iter().zip(self.tree.dof_types()) {
+            let max_step = match dof_type {
+                DofType::Hinge => &mut max_angle_step,
+                DofType::Slide => &mut max_position_step,
+            };
+            *max_step = max_step.max(step.abs());
+        }
+        max_position_step <= self.config.position_tolerance
+            && max_angle_step <= self.config.angle_tolerance
+    }
+
+    /// The dense residual Jacobian at the current FK evaluation: one row block
+    /// per observation, in input order, including weight-0 ones.
+    fn residual_jacobian(&self, observations: &[KeypointObservation]) -> DMatrix<f32> {
+        let n_rows = observations.iter().map(|o| o.n_rows()).sum();
+        let mut jacobian = DMatrix::zeros(n_rows, self.tree.state_dim());
+        let mut row = 0;
+        for obs in observations {
+            let j = obs.joint_idx;
+            let state_indices = self.tree.upstream_state_indices(j);
+            let columns = self.fk.keypoint_jacobian(j).iter().zip(state_indices);
+            match &obs.position {
+                ObservedPosition::Position3D(_) => {
+                    for (column, &s) in columns {
+                        for axis in 0..3 {
+                            jacobian[(row + axis, s)] = column[axis];
+                        }
+                    }
+                }
+                ObservedPosition::Position2D(_, projection) => {
+                    let keypoint_pos = self.fk.keypoint_positions()[j];
+                    let (_, d_pos2d_d_pos3d) = projection.project(&keypoint_pos);
+                    for (column, &s) in columns {
+                        let column_2d = d_pos2d_d_pos3d * column;
+                        for axis in 0..2 {
+                            jacobian[(row + axis, s)] = column_2d[axis];
+                        }
+                    }
+                }
+            }
+            row += obs.n_rows();
+        }
+        jacobian
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn accumulate_keypoint_residual<M: Mapper3Dto2D>(
-    obs: &KeypointObservation,
-    mapper: Option<&M>,
-    fwdkin_pos3d: &Vector3<f32>,
-    jacobian_3d: &DMatrix<f32>,
-    jacobian_2d_buffer: &mut DMatrix<f32>,
-    joint_weight_scaler: f32,
-    relevant_idxs: &[usize],
-    jtj: &mut DMatrix<f32>,
-    jtr: &mut DVector<f32>,
-) {
-    // Only this keypoint's own n_relevant_dofs nonzero columns of jacobian_3d
-    // are read. The result is scattered into `jtj`/`jtr` at the DOFs' global
-    // state indices.
-    let n_relevant_dofs = relevant_idxs.len();
-    match *obs {
-        KeypointObservation::Missing => {}
-        KeypointObservation::Position3D { obs_pos, weight } => {
-            let weight = weight * joint_weight_scaler;
-            let residual = obs_pos - fwdkin_pos3d;
-            let jacobian_3d_view = jacobian_3d.columns(0, n_relevant_dofs);
-            // i/j = index in compact views; gi/gj = global state indices
-            for (i, &gi) in relevant_idxs.iter().enumerate() {
-                let col_i = jacobian_3d_view.column(i);
-                for (j, &gj) in relevant_idxs.iter().enumerate() {
-                    jtj[(gi, gj)] += col_i.dot(&jacobian_3d_view.column(j)) * weight;
-                }
-                jtr[gi] += col_i.dot(&residual) * weight;
-            }
-        }
-        KeypointObservation::Position2D { obs_pos, weight } => {
-            let weight = weight * joint_weight_scaler;
-            let mapper = mapper
-                .expect("Position2D observation given to a Solver constructed with mapper: None");
-            // Same sparse accumulation as the Position3D case above: the
-            // mapper writes its projected Jacobian into a view of the
-            // preallocated `jacobian_2d_buffer` (no allocation), and jtj/jtr
-            // are accumulated via direct dot products rather than a full
-            // matrix multiply.
-            let jacobian_3d_view = jacobian_3d.columns(0, n_relevant_dofs);
-            let mut jacobian_2d_view = jacobian_2d_buffer.columns_mut(0, n_relevant_dofs);
-            let fwdkin_pos2d =
-                mapper.project_3d_to_2d(fwdkin_pos3d, &jacobian_3d_view, &mut jacobian_2d_view);
-            let residual = obs_pos - fwdkin_pos2d;
-            for (i, &gi) in relevant_idxs.iter().enumerate() {
-                let col_i = jacobian_2d_view.column(i);
-                for (j, &gj) in relevant_idxs.iter().enumerate() {
-                    jtj[(gi, gj)] += col_i.dot(&jacobian_2d_view.column(j)) * weight;
-                }
-                jtr[gi] += col_i.dot(&residual) * weight;
-            }
-        }
-    }
-}
-
-fn accumulate_neutral_pose_prior(
-    state: &State,
-    neutral_joint_angles: &[f32],
-    dof_weight_scalers: &[f32],
+/// Adds one observation's `w J^T J` (lower triangle only) and `w J^T r` into
+/// the normal equations. `columns` is the observation's compact Jacobian, one
+/// column per (ascending) state index in `state_indices`.
+#[inline]
+fn accumulate_observation<const R: usize>(
+    columns: &[SVector<f32, R>],
+    residual: &SVector<f32, R>,
     weight: f32,
+    state_indices: &[usize],
     jtj: &mut DMatrix<f32>,
     jtr: &mut DVector<f32>,
 ) {
-    if weight == 0.0 {
-        return;
+    let dim = jtj.nrows();
+    let jtj = jtj.as_mut_slice();
+    for (i, (deriv_col, &col)) in columns.iter().zip(state_indices).enumerate() {
+        let weighted_deriv_col = deriv_col * weight;
+        jtr[col] += weighted_deriv_col.dot(residual);
+        // Column `col` of the column-major `jtj`, rows `row >= col` since the
+        // state indices are ascending.
+        let jtj_col = &mut jtj[col * dim..(col + 1) * dim];
+        for (deriv_row, &row) in columns[i..].iter().zip(&state_indices[i..]) {
+            jtj_col[row] += weighted_deriv_col.dot(deriv_row);
+        }
     }
-    let n_root_dofs = state.kinematic_tree.n_root_dofs();
-    for (i, ((&curr_angle, &neutral_angle), &dof_weight_scaler)) in (state.dof_angles)
-        .iter()
-        .zip(neutral_joint_angles)
-        .zip(dof_weight_scalers)
-        .enumerate()
-    {
-        let weight = weight * dof_weight_scaler;
-        let state_idx = n_root_dofs + i;
-        jtj[(state_idx, state_idx)] += weight; // only contributor is self
-        jtr[state_idx] += weight * (neutral_angle - curr_angle);
+}
+
+// =============================================================================
+//  Single-frame solver
+// =============================================================================
+
+/// Solves one frame at a time, with the caller managing the state.
+pub struct SingleFrameSolver {
+    core: SolverCore,
+}
+
+impl SingleFrameSolver {
+    /// Returns an error if `config` has smoothness priors (there is no
+    /// previous frame) or root priors on a fixed-base tree.
+    pub fn new(kinematic_tree: &Arc<KinematicTree>, config: &SolverConfig) -> Result<Self> {
+        if config.priors.has_temporal() {
+            bail!("SingleFrameSolver doesn't support smoothness priors (no previous frame)");
+        }
+        Ok(Self {
+            core: SolverCore::new(kinematic_tree, config)?,
+        })
+    }
+
+    pub fn kinematic_tree(&self) -> &Arc<KinematicTree> {
+        self.core.tree()
+    }
+
+    pub fn config(&self) -> &SolverConfig {
+        self.core.config()
+    }
+
+    /// Refines `state` in place, starting from its current value, and returns
+    /// the result. `with_grad` and `with_fk` request
+    /// [`SolverResult::jacobian`]/[`SolverResult::cholesky_l`] and
+    /// [`SolverResult::keypoint_pos`] respectively; each costs a little extra.
+    pub fn solve(
+        &mut self,
+        state: &mut State,
+        observations: &[KeypointObservation],
+        with_grad: bool,
+        with_fk: bool,
+    ) -> Result<SolverResult> {
+        self.core.check_state(state)?;
+        self.core.check_observations(observations)?;
+        Ok(self
+            .core
+            .solve_frame(state, None, observations, with_grad, with_fk))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nalgebra::UnitQuaternion;
+
+    use crate::body_plan::{Dof, Joint};
+
+    #[test]
+    fn has_converged_checks_slides_against_position_tolerance() {
+        // Fixed base, so `delta` is just `[hinge, slide]`.
+        let joint = |name: &str, parent, dofs| Joint {
+            name: name.to_string(),
+            parent,
+            offset_pos: Vector3::x(),
+            offset_quat: UnitQuaternion::identity(),
+            dofs,
+            weight_multiplier: 1.0,
+        };
+        let dofs = vec![
+            Dof::new(DofType::Hinge, Vector3::z(), 0.0, None, 1.0),
+            Dof::new(DofType::Slide, Vector3::z(), 0.0, None, 1.0),
+        ];
+        let joints = vec![joint("root", None, vec![]), joint("tip", Some(0), dofs)];
+        let tree = KinematicTree::new(joints, true).unwrap();
+        let config = SolverConfig::new(10, 1.0, 0.1, 0.0);
+        let mut core = SolverCore::new(&Arc::new(tree), &config).unwrap();
+        // A slide step within the position tolerance but above the angle one.
+        core.delta = DVector::from_vec(vec![0.0, 0.5]);
+        assert!(core.has_converged());
+        // A hinge step above the angle tolerance.
+        core.delta = DVector::from_vec(vec![0.5, 0.0]);
+        assert!(!core.has_converged());
     }
 }

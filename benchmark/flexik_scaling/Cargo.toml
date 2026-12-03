@@ -1,0 +1,15 @@
+[package]
+name = "flexik-scaling"
+description = "Weak-scaling sweep (1/2/4/8/16 workers) for flexik's SequentialSolver::solve_parallel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "flexik-scaling"
+path = "src/main.rs"
+
+[dependencies]
+flexik = { path = "../.." }
+flexik-benchmark = { path = "../flexik_rust" }
+serde_json = "1.0"

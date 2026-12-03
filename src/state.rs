@@ -5,62 +5,87 @@ use std::sync::Arc;
 use nalgebra::{DVector, UnitQuaternion, Vector3};
 
 use crate::body_plan::KinematicTree;
+use crate::error::{Result, bail};
 use crate::utils::unit_quat_from_axis_angle_vec;
 
 /// The pose being solved for.
 #[derive(Clone, Debug)]
 pub struct State {
-    /// Pointer to the kinematic tree that defines the body
+    /// The kinematic tree that defines the body.
     pub kinematic_tree: Arc<KinematicTree>,
-    /// The position of the root joint in world coordinates
+    /// The position of the root joint in world coordinates. Kept at the origin
+    /// for a fixed-base tree.
     pub root_pos: Vector3<f32>,
-    /// The rotation of the root joint in world coordinates
-    pub root_rot: UnitQuaternion<f32>,
-    /// The angles of all joint DOFs
-    pub dof_angles: Vec<f32>,
+    /// The rotation of the root joint in world coordinates. Kept at identity
+    /// for a fixed-base tree.
+    pub root_quat: UnitQuaternion<f32>,
+    /// The values of all joint DOFs (angles in radians for hinges, positions
+    /// for slides), in the tree's joint order, then each joint's DOF order.
+    pub dof_values: Vec<f32>,
 }
 
 impl State {
+    /// Creates a state at the neutral pose: every DOF at its
+    /// [`neutral`](crate::body_plan::Dof::neutral) value, root at the origin
+    /// with identity rotation.
+    pub fn neutral_pose(kinematic_tree: Arc<KinematicTree>) -> Self {
+        Self {
+            dof_values: kinematic_tree.dof_neutrals().to_vec(),
+            kinematic_tree,
+            root_pos: Vector3::zeros(),
+            root_quat: UnitQuaternion::identity(),
+        }
+    }
+
     pub fn state_dim(&self) -> usize {
         self.kinematic_tree.state_dim()
     }
 
-    /// Create a new state at neutral pose.
-    pub fn neutral_pose(kinematic_tree: Arc<KinematicTree>) -> Self {
-        let mut dof_angles = vec![0.0; kinematic_tree.n_dofs()];
-        for joint in &kinematic_tree.joints {
-            for (i, dof) in joint.dofs.iter().enumerate() {
-                dof_angles[joint.dof_offset + i] = dof.neutral;
-            }
+    /// Returns an error unless this state is built on a tree equal to `tree`
+    /// (normally the very same `Arc`) and has one value per DOF of it. Solvers
+    /// and FK use their own tree, but `apply_delta` uses the state's (root DOF
+    /// count, limits), so a mismatch would silently corrupt the result.
+    /// `user` names the caller in the error message, e.g. "solver".
+    pub(crate) fn check_tree(&self, tree: &Arc<KinematicTree>, user: &str) -> Result<()> {
+        if !Arc::ptr_eq(&self.kinematic_tree, tree) && *self.kinematic_tree != **tree {
+            bail!("state is built on a different kinematic tree than the {user}'s");
         }
-        Self {
-            kinematic_tree,
-            root_pos: Vector3::zeros(),
-            root_rot: UnitQuaternion::identity(),
-            dof_angles,
+        if self.dof_values.len() != tree.n_dofs() {
+            bail!(
+                "state has {} DOF values, but its tree has {} DOFs",
+                self.dof_values.len(),
+                tree.n_dofs()
+            );
         }
+        Ok(())
     }
 
-    /// Applies a Gauss-Newton step in place.
+    /// Applies a Gauss-Newton step in place, clamping DOFs to their limits.
     /// `delta.len()` must equal `self.state_dim()`.
-    pub fn apply_delta(&mut self, delta: &DVector<f32>) {
+    pub(crate) fn apply_delta(&mut self, delta: &DVector<f32>) {
+        // Don't check in release builds as this happens in the hot loop.
         debug_assert_eq!(delta.len(), self.state_dim());
 
-        // Root state -- absent (0 columns) for a fixed-base tree.
-        let n_root_dofs = self.kinematic_tree.n_root_dofs();
+        let tree = &self.kinematic_tree;
+        let n_root_dofs = tree.n_root_dofs();
         if n_root_dofs > 0 {
-            let d_root_pos = Vector3::new(delta[0], delta[1], delta[2]);
-            self.root_pos += d_root_pos;
+            self.root_pos += Vector3::new(delta[0], delta[1], delta[2]);
+            // The delta rotation is a world-frame axis-angle vector (small
+            // enough not to need anything else), but the rotation itself is
+            // stored as a unit quaternion to avoid gimbal lock.
             let d_root_rot = Vector3::new(delta[3], delta[4], delta[5]);
-            self.root_rot = unit_quat_from_axis_angle_vec(d_root_rot) * self.root_rot;
+            self.root_quat = unit_quat_from_axis_angle_vec(d_root_rot) * self.root_quat;
         }
 
-        // Body DOF state, clamped to each DOF's angle limits (if any)
-        let dofs = self.kinematic_tree.joints.iter().flat_map(|j| &j.dofs);
-        for (i, (angle, dof)) in self.dof_angles.iter_mut().zip(dofs).enumerate() {
-            *angle += delta[n_root_dofs + i];
-            if let Some([min, max]) = dof.limits {
-                *angle = angle.clamp(min, max);
+        for (i, (value, limits)) in self
+            .dof_values
+            .iter_mut()
+            .zip(tree.dof_limits())
+            .enumerate()
+        {
+            *value += delta[n_root_dofs + i];
+            if let Some([min, max]) = *limits {
+                *value = value.clamp(min, max);
             }
         }
     }

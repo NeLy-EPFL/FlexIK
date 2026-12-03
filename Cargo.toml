@@ -1,14 +1,68 @@
 [package]
-name = "quickik"
-description = "Fast inverse kinematics library"
+name = "flexik"
+description = "Fast and flexible whole-body inverse kinematics library written in Rust, with Python and C++ bindings"
 version = "0.1.0"
+license = "MIT"
 edition = "2024"
+repository = "https://github.com/NeLy-EPFL/FlexIK"
+documentation = "https://nely-epfl.github.io/FlexIK/"
+keywords = ["inverse-kinematics", "kinematics", "robotics", "pose-estimation", "motion-capture"]
+categories = [
+    "science::robotics",
+    "science::computational-biology",
+    "science::neuroscience",
+    "mathematics",
+]
+# Only the library itself goes into the published crate and the Python sdist
+# (which bundles this crate as a path dependency).
+include = ["/src/**", "/LICENSE", "/README.md"]
 
 [workspace]
-members = ["python", "cpp", "benchmark/quickik_rust", "benchmark/quickik_scaling"]
+members = [
+    "python",
+    "cpp",
+    "benchmark/flexik_rust",
+    "benchmark/flexik_scaling",
+]
 
 [dependencies]
 log = "0.4"
 nalgebra = "0.35"
+rayon = "1.12.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+thiserror = "2"
+
+[dev-dependencies]
+# Lets the examples (de)serialize vectors as JSON `[x, y, z]` arrays.
+nalgebra = { version = "0.35", features = ["serde-serialize"] }
+
+# Examples live in per-language subfolders of examples/, so they're listed here.
+[[example]]
+name = "from_3d"
+path = "examples/rust/from_3d.rs"
+
+[[example]]
+name = "ortho2d"
+path = "examples/rust/ortho2d.rs"
+
+[[example]]
+name = "from_cameras"
+path = "examples/rust/from_cameras.rs"
+
+# Release builds trade compile time for run time without reservation. Both
+# settings exist to let the optimizer see across boundaries it otherwise can't:
+# `lto = "fat"` across crates (the bindings and benchmarks call into `flexik`
+# as a separate crate), `codegen-units = 1` across compilation units within a
+# crate. Without them, a non-generic `flexik` function can't be inlined into
+# another crate's callers at all unless it's annotated `#[inline]`.
+#
+# Deliberately *not* `panic = "abort"`: PyO3 turns Rust panics into Python
+# exceptions (`PanicException`) by unwinding, which abort would break. The C++
+# bindings have no such guard: a panic there aborts the process either way.
+#
+# Profiles are only honored in the workspace root manifest, so this governs
+# every member (`python`, `cpp`, both benchmark crates) too.
+[profile.release]
+lto = "fat"
+codegen-units = 1

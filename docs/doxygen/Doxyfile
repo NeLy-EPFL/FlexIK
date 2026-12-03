@@ -1,14 +1,14 @@
-# Run from the repo root: doxygen docs/doxygen/Doxyfile
-# (see docs/build.sh, which stages the input header first)
-PROJECT_NAME           = "QuickIK"
+PROJECT_NAME           = "FlexIK"
 PROJECT_BRIEF          = "C++ bindings"
 OUTPUT_DIRECTORY       = docs/api/cpp
-INPUT                  = docs/api/cpp-staging docs/doxygen/mainpage.md
+# Diplomat puts each type's declarations (with their docs) in <Type>.d.hpp; the
+# other generated headers only hold inline definitions and the C ABI.
+INPUT                  = docs/doxygen/mainpage.md cpp/include/flexik.hpp cpp/include/flexik
 USE_MDFILE_AS_MAINPAGE = docs/doxygen/mainpage.md
-FILE_PATTERNS          = *.h
+FILE_PATTERNS          = *.d.hpp
 RECURSIVE              = NO
 EXTRACT_ALL            = YES
-EXCLUDE_SYMBOLS        = rust::*
+EXCLUDE_SYMBOLS        = flexik::capi flexik::diplomat AsFFI FromFFI "operator delete"
 WARN_IF_UNDOCUMENTED   = NO
 GENERATE_LATEX         = NO
 GENERATE_TREEVIEW      = YES

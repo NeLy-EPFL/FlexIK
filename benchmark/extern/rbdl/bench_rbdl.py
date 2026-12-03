@@ -5,8 +5,8 @@ comparable.
 
 Unlike `bench_pinocchio.py` (which hand-writes a Gauss-Newton loop because
 Pinocchio has no built-in IK solver), this benchmarks RBDL's own
-`InverseKinematicsConstraintSet` solver -- the exact same solver
-`bench_rbdl.cpp` benchmarks -- called through RBDL's Cython wrapper
+`InverseKinematicsConstraintSet` solver - the exact same solver
+`bench_rbdl.cpp` benchmarks - called through RBDL's Cython wrapper
 (`rbdl-src/python/rbdl-wrapper.pyx`), which is not built by default upstream
 and had to be built from source for this benchmark. See `README.md`'s
 "Python bindings" section for the exact build commands and where the
@@ -19,7 +19,7 @@ compromise: RBDL's native `JointTypeFloatingBase` (quaternion joint) crashes
 header comment), so the free-floating thorax root is built as
 `JointTypeTranslationXYZ` + `JointTypeEulerZYX` in series instead. Solver
 tuning (`lambda=1e-6, max_steps=10, step_tol=1e-3`) is copied verbatim from
-`bench_rbdl.cpp` -- literally QuickIK's own `SolverConfig::default()` values.
+`bench_rbdl.cpp` - literally FlexIK's own `SolverConfig::default()` values.
 RBDL's own defaults (`max_steps=300, step_tol=1e-10`) are far tighter than
 this problem needs and burn far more time for the same accuracy on real,
 imperfectly-fittable mocap data.
@@ -27,7 +27,7 @@ imperfectly-fittable mocap data.
 Run with the dedicated Python 3.12 venv built for the RBDL Cython wrapper
 (see README.md):
 
-    cd /path/to/quickik/benchmark/extern/rbdl
+    cd /path/to/flexik/benchmark/extern/rbdl
     .venv312/bin/python bench_rbdl.py
 """
 
@@ -45,14 +45,18 @@ ASSETS_DIR = BENCHMARK_DIR / "assets"
 BODIES = [
     {
         "name": "neuromechfly",
-        "body_plan": "neuromechfly_ypr_legs.json",
+        "body_plan": "../../examples/assets/neuromechfly/body_plan.json",
         "fixtures": "fixtures.json",
     },
-    {"name": "g1", "body_plan": "g1_body_plan.json", "fixtures": "fixtures_g1.json"},
+    {
+        "name": "g1",
+        "body_plan": "../../examples/assets/g1/body_plan.json",
+        "fixtures": "fixtures_g1.json",
+    },
 ]
 
 # The Cython wrapper is built (via RBDL's own CMake, RBDL_BUILD_PYTHON_WRAPPER=ON)
-# into rbdl-src/build-python/python/rbdl.so -- not pip-installed, so it must be
+# into rbdl-src/build-python/python/rbdl.so - not pip-installed, so it must be
 # put on sys.path explicitly. See README.md's "Python bindings" section.
 RBDL_PYTHON_DIR = HERE / "rbdl-src" / "build-python" / "python"
 sys.path.insert(0, str(RBDL_PYTHON_DIR))
@@ -60,7 +64,7 @@ sys.path.insert(0, str(RBDL_PYTHON_DIR))
 import numpy as np  # noqa: E402
 import rbdl  # noqa: E402
 
-# Damped Levenberg-Marquardt tuning for InverseKinematicsConstraintSet --
+# Damped Levenberg-Marquardt tuning for InverseKinematicsConstraintSet -
 # copied verbatim from bench_rbdl.cpp (see that file's header comment and
 # README.md for why).
 LAMBDA = 1e-6
@@ -71,7 +75,7 @@ STEP_TOL = 1e-3
 # -----------------------------------------------------------------------------
 # Model construction: thorax (TranslationXYZ + EulerZYX in series) + 6 legs x
 # (3+2+1+1) revolute DOFs, expanding each multi-dof JSON joint into a chain of
-# 1-dof JointTypeRevolute bodies -- a line-for-line port of bench_rbdl.cpp's
+# 1-dof JointTypeRevolute bodies - a line-for-line port of bench_rbdl.cpp's
 # build_model/neutral_q.
 # -----------------------------------------------------------------------------
 def build_model(body_plan_path):
@@ -80,8 +84,8 @@ def build_model(body_plan_path):
     Returns:
         model: the `rbdl.Model`.
         keypoint_body: length-31 list of RBDL body ids, one per JSON joint
-            (index 0 is the thorax root -- unused as an IK target, matching
-            QuickIK's `Missing`-root convention).
+            (index 0 is the thorax root - unused as an IK target, matching
+            FlexIK's `Missing`-root convention).
         keypoint_point: length-31 list of length-3 numpy arrays, the local
             point on `keypoint_body[i]` representing joint i's own
             (pre-own-rotation) position.
@@ -143,7 +147,7 @@ def build_model(body_plan_path):
             frame.r = off
             axis = np.array(dof["axis"], dtype=float)
             # A 1-dof revolute joint about an arbitrary axis is a single
-            # spatial-vector joint (angular part = axis, linear part = 0) --
+            # spatial-vector joint (angular part = axis, linear part = 0) -
             # crbdl.pxd doesn't expose RBDL's Joint(JointType, Vector3d)
             # convenience constructor, only this more general one.
             spatial_axis = np.array([axis[0], axis[1], axis[2], 0.0, 0.0, 0.0])
@@ -183,7 +187,7 @@ def build_cs(keypoint_body, keypoint_point, target, step_tol=STEP_TOL):
 
 def set_targets(cs, target):
     """Mutates an existing constraint set's targets in place (constraint
-    body/point list is unchanged frame to frame) -- avoids rebuilding the
+    body/point list is unchanged frame to frame) - avoids rebuilding the
     whole constraint set every frame in the sequence benchmarks.
 
     `cs.target_positions` is a getter-only wrapper property (RBDL's Cython
@@ -191,7 +195,7 @@ def set_targets(cs, target):
     see rbdl-src/python/wrappergen.py): every access reconstructs a fresh
     Python list of Vector3d objects that each alias the live C++ memory
     (`address=&thisptr.target_positions[i]`). So `cs.target_positions[k] =
-    ...` is a silent no-op -- it assigns into that throwaway list, not
+    ...` is a silent no-op - it assigns into that throwaway list, not
     through to the C++ vector. The correct fix is to fetch the list once
     and mutate each aliased Vector3d in place via its own `__setitem__`.
     """
@@ -202,7 +206,7 @@ def set_targets(cs, target):
 
 def residual_stats(model, keypoint_body, keypoint_point, q, target):
     """3D distance rms/max between a solved q's keypoints and their targets,
-    via CalcBodyToBaseCoordinates -- an independent check of cs.error_norm."""
+    via CalcBodyToBaseCoordinates - an independent check of cs.error_norm."""
     achieved = np.array(
         [
             rbdl.CalcBodyToBaseCoordinates(
@@ -249,7 +253,7 @@ def run_correctness(model, keypoint_body, keypoint_point, q_neutral, fixtures):
     )
     print(
         "(real mocap frames don't perfectly satisfy this exact rigid rotation-axis "
-        "model -- see README.md.)\n"
+        "model - see README.md.)\n"
     )
 
 
@@ -257,49 +261,35 @@ def run_correctness(model, keypoint_body, keypoint_point, q_neutral, fixtures):
 # Performance (mirrors bench_rbdl.cpp / ../pinocchio/bench_pinocchio.py).
 # -----------------------------------------------------------------------------
 def summarize(label, samples_sec):
+    """Prints a latency summary and returns every statistic, in microseconds."""
     samples_us = np.sort(np.array(samples_sec) * 1e6)
     n = len(samples_us)
-    mean = samples_us.mean()
+    median, p95, p99 = np.percentile(samples_us, [50, 95, 99])
+    stats = {
+        "mean": float(samples_us.mean()),
+        "median": float(median),
+        "p95": float(p95),
+        "p99": float(p99),
+        "min": float(samples_us[0]),
+        "max": float(samples_us[-1]),
+    }
     print(
-        f"{label:<42} n={n:<7} mean={mean:>9.3f}us  median={np.median(samples_us):>9.3f}us  "
-        f"p95={np.percentile(samples_us, 95):>9.3f}us  p99={np.percentile(samples_us, 99):>9.3f}us  "
-        f"min={samples_us.min():>9.3f}us  max={samples_us.max():>9.3f}us  "
-        f"throughput={1e6 / mean:>10.1f} calls/s"
+        f"{label:<42} n={n:<7} mean={stats['mean']:>9.3f}us  median={median:>9.3f}us  "
+        f"p95={p95:>9.3f}us  p99={p99:>9.3f}us  "
+        f"min={stats['min']:>9.3f}us  max={stats['max']:>9.3f}us  "
+        f"throughput={1e6 / stats['mean']:>10.1f} calls/s"
     )
-    return mean
-
-
-def bench_single_frame_latency(
-    model,
-    keypoint_body,
-    keypoint_point,
-    q_neutral,
-    target,
-    n_calls,
-    n_warmup,
-    step_tol=STEP_TOL,
-):
-    """One IK solve from the fixed neutral configuration against a fixed
-    target every call (no warm start)."""
-    cs = build_cs(keypoint_body, keypoint_point, target, step_tol)
-    q_out = np.zeros(model.q_size)
-    for _ in range(n_warmup):
-        rbdl.InverseKinematicsCS(model, q_neutral, cs, q_out)
-
-    samples = []
-    for _ in range(n_calls):
-        t0 = time.perf_counter()
-        rbdl.InverseKinematicsCS(model, q_neutral, cs, q_out)
-        samples.append(time.perf_counter() - t0)
-    return samples
+    return stats
 
 
 def bench_single_thread_sequence(
-    model, keypoint_body, keypoint_point, q_neutral, frames
+    model, keypoint_body, keypoint_point, q_neutral, frames, step_tol=STEP_TOL
 ):
     """Warm-started sequential solve: frame i's initial q is frame i-1's
-    converged q."""
-    cs = build_cs(keypoint_body, keypoint_point, frames[0])
+    converged q. Times one pass after an untimed warm-up pass, both starting from
+    the neutral pose. Returns one sample per frame, in seconds: both the
+    single-frame latency and the single-thread throughput come from these."""
+    cs = build_cs(keypoint_body, keypoint_point, frames[0], step_tol)
     q_out = np.zeros(model.q_size)
 
     q = q_neutral.copy()
@@ -322,12 +312,12 @@ def bench_single_thread_sequence(
 # Multi-thread ("multi-process") sequence throughput -----------------------
 # Python's GIL means CPU-bound Cython/RBDL code can't run in real parallel
 # threads, so this uses multiprocessing (separate processes) instead of
-# QuickIK's in-process thread pool -- same approach as
+# FlexIK's in-process thread pool - same approach as
 # ../pinocchio/bench_pinocchio.py's bench_multithread_sequence_throughput.
 MULTITHREAD_N_PROCESSES = 8
 CHUNK_LEN = 300  # frames per process, tiled from native_rate_frames if needed
 # Frame count for the single-thread sequence-throughput metric, tiled from
-# the 300-frame native-rate fixture -- larger than the multi-thread metric's
+# the 300-frame native-rate fixture - larger than the multi-thread metric's
 # per-worker chunk since this one has no worker count to divide by.
 SINGLE_THREAD_N_FRAMES = 1000
 
@@ -374,9 +364,8 @@ def bench_multithread_sequence_throughput(chunks, body_plan_path):
 
 def write_results_json(
     body,
-    single_frame_latency_us,
-    single_frame_latency_max_us,
-    single_thread_throughput_fps,
+    latency,
+    latency_max,
     multi_thread_throughput_fps,
 ):
     results = {
@@ -384,9 +373,10 @@ def write_results_json(
         "body": body,
         "language": "python",
         "formulation": "whole-tree",
-        "single_frame_latency_us": single_frame_latency_us,
-        "single_frame_latency_max_us": single_frame_latency_max_us,
-        "single_thread_throughput_fps": single_thread_throughput_fps,
+        "single_frame_latency_us": latency["mean"],
+        "single_frame_latency_max_us": latency_max["mean"],
+        "single_frame_latency_stats_us": latency,
+        "single_thread_throughput_fps": 1e6 / latency["mean"],
         "multi_thread_throughput_fps": multi_thread_throughput_fps,
         "multi_thread_n_threads": MULTITHREAD_N_PROCESSES,
         "notes": (
@@ -394,16 +384,16 @@ def write_results_json(
             "bench_rbdl.cpp benchmarks) through RBDL's own Cython wrapper "
             "(rbdl-src/python/rbdl-wrapper.pyx), which is never built by default "
             "upstream (RBDL_BUILD_PYTHON_WRAPPER=OFF) and had to be built from "
-            "source for this benchmark -- see README.md's 'Python bindings' "
+            "source for this benchmark - see README.md's 'Python bindings' "
             "section for the exact CMake invocation. Model construction "
             "(TranslationXYZ + EulerZYX in series for the floating thorax root, "
             "instead of RBDL's native JointTypeFloatingBase, which crashes "
-            "InverseKinematicsConstraintSet -- an upstream bug) and "
+            "InverseKinematicsConstraintSet - an upstream bug) and "
             "solver tuning (lambda=1e-6, max_steps=10, step_tol=1e-3, literally "
-            "QuickIK's own SolverConfig::default() values) are copied verbatim "
+            "FlexIK's own SolverConfig::default() values) are copied verbatim "
             "from bench_rbdl.cpp for an apples-to-apples Python-vs-C++ "
             "comparison. All 30 leg keypoints are fit jointly in one "
-            "InverseKinematicsCS() call per frame, same as the C++ benchmark -- "
+            "InverseKinematicsCS() call per frame, same as the C++ benchmark - "
             "unlike pinocchio.json's hand-written Python IK loop (30 separate "
             "per-keypoint Jacobian calls per Gauss-Newton iteration), this "
             "benchmark makes exactly one Cython-wrapped solver call per frame, so "
@@ -412,7 +402,7 @@ def write_results_json(
             "multiprocessing (8 separate processes, each with its own Model "
             "instance, 300-frame chunks tiled from native_rate_frames as needed), "
             "not an in-process thread pool, since Python's GIL prevents real "
-            "multi-threaded parallelism for this CPU-bound Cython code -- not "
+            "multi-threaded parallelism for this CPU-bound Cython code - not "
             "directly comparable to rbdl.json's std::thread-based multi-thread "
             "metric, which shares the OS scheduler/cache differently."
         ),
@@ -430,47 +420,38 @@ def run_performance(
         f"RBDL model (Python/Cython bindings): q_size={model.q_size} (6 floating-base + {n_dofs} leg dofs)\n"
     )
 
-    target = np.array(fixtures["synthetic_frames"][0]["target_ego"], dtype=float)
-    print("-- single-frame time (latency), no warm start --")
-    single_frame_latency_us = summarize(
-        "InverseKinematicsCS() (cold)",
-        bench_single_frame_latency(
-            model, keypoint_body, keypoint_point, q_neutral, target, 10_000, 500
-        ),
-    )
-
-    # step_tol=0 disables early stopping, forcing every solve to run the full
-    # MAX_STEPS -- the worst case if a frame never converges early.
-    print(
-        f"\n-- single-frame time (latency), early stop disabled ({MAX_STEPS} steps) --"
-    )
-    single_frame_latency_max_us = summarize(
-        "InverseKinematicsCS() (forced max steps)",
-        bench_single_frame_latency(
-            model,
-            keypoint_body,
-            keypoint_point,
-            q_neutral,
-            target,
-            10_000,
-            500,
-            step_tol=0.0,
-        ),
-    )
-
-    print(
-        "\n-- single-thread sequence throughput (native-rate frames, warm-started) --"
-    )
     native_targets = [
         np.array(f["target_ego"], dtype=float) for f in fixtures["native_rate_frames"]
     ]
     single_thread_targets = [
         native_targets[i % len(native_targets)] for i in range(SINGLE_THREAD_N_FRAMES)
     ]
-    single_thread_mean_us = summarize(
+    print(
+        "-- single-frame latency and single-thread throughput (native-rate frames, "
+        "warm-started) --"
+    )
+    latency = summarize(
         "InverseKinematicsCS() (warm)",
         bench_single_thread_sequence(
             model, keypoint_body, keypoint_point, q_neutral, single_thread_targets
+        ),
+    )
+
+    # step_tol=0 disables early stopping, forcing every solve to run the full
+    # MAX_STEPS - the worst case if a frame never converges early.
+    print(
+        f"\n-- single-frame latency (native-rate frames, warm-started), early stop "
+        f"disabled ({MAX_STEPS} steps) --"
+    )
+    latency_max = summarize(
+        "InverseKinematicsCS() (forced max steps)",
+        bench_single_thread_sequence(
+            model,
+            keypoint_body,
+            keypoint_point,
+            q_neutral,
+            single_thread_targets,
+            step_tol=0.0,
         ),
     )
 
@@ -493,13 +474,7 @@ def run_performance(
         f"throughput={multithread_fps:>10.1f} frames/s"
     )
 
-    write_results_json(
-        body_name,
-        single_frame_latency_us,
-        single_frame_latency_max_us,
-        1e6 / single_thread_mean_us,
-        multithread_fps,
-    )
+    write_results_json(body_name, latency, latency_max, multithread_fps)
     print(f"\nWrote ../../plot/results/rbdl-python-{body_name}.json")
 
 

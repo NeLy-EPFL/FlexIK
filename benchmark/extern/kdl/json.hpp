@@ -1,6 +1,6 @@
 // A minimal recursive-descent JSON reader, just enough to parse this
 // benchmark's own fixtures (assets/fixtures.json,
-// assets/neuromechfly_ypr_legs.json) -- not a general-purpose JSON library.
+// assets/neuromechfly_ypr_legs.json) - not a general-purpose JSON library.
 // No third-party JSON library is vendored here since none is available
 // without a package manager in this environment; the input schema is fixed
 // and small enough that a purpose-built reader is simpler than vendoring one.

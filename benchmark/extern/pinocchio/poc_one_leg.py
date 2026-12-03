@@ -1,6 +1,6 @@
 """Proof-of-concept: build the thorax + one leg chain from
 neuromechfly_ypr_legs.json in Pinocchio, using a free-flyer root joint plus a
-chain of single-DOF revolute joints (mirroring QuickIK's per-joint DOF list),
+chain of single-DOF revolute joints (mirroring FlexIK's per-joint DOF list),
 and compute forward kinematics at zero joint angles.
 
 This is a feasibility check only, not part of the final benchmark.
@@ -11,9 +11,7 @@ import json
 import numpy as np
 import pinocchio as pin
 
-MODEL_JSON = (
-    "/home/sibwang/Projects/quickik/benchmark/assets/neuromechfly_ypr_legs.json"
-)
+MODEL_JSON = "/home/sibwang/Projects/flexik/examples/assets/neuromechfly/body_plan.json"
 
 AXIS_MAP = {
     (1.0, 0.0, 0.0): pin.JointModelRX(),
@@ -70,7 +68,7 @@ def build_leg_model(joints: list[dict], leg_prefix: str) -> tuple[pin.Model, int
         last_joint_id = None
         for dof in node["dofs"]:
             axis = np.array(dof["axis"], dtype=float)
-            # Pinocchio's RX/RY/RZ are all +axis; QuickIK allows signed axes
+            # Pinocchio's RX/RY/RZ are all +axis; FlexIK allows signed axes
             # for mirrored left/right legs, so each sign gets its own case.
             if tuple(axis) == (-1.0, 0.0, 0.0):
                 joint_model = pin.JointModelRX()

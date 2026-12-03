@@ -1,166 +1,179 @@
 # Solve sequences of frames
 
-A single call to the solve method always starts from whatever state you pass it, usually the neutral pose. Real tracking data is typically a sequence of frames depicting continuous motion, so the previous frame's solved pose is almost always an excellent starting guess for the next one. To take advantage of this, QuickIK provides a `SequenceSolver` that automates the warm-starting process. As a result, the solver almost always converges faster.
+Real tracking data is typically a sequence of frames depicting continuous motion, so the previous frame's solved pose is almost always an excellent starting guess for the next one. FlexIK's `SequentialSolver` automates this warm-starting, so the solver almost always converges faster. Knowing the previous frame also enables the smoothness priors (`add_dof_smoothness_prior`/`add_root_smoothness_prior`, see ["Priors"](single-frame.md#priors)), which favor smooth motion over frame-to-frame jitter.
+
+Complete programs fitting a recorded trajectory in each language are available in [`examples/`](https://github.com/NeLy-EPFL/FlexIK/tree/main/examples).
 
 ## Solving a whole sequence in one call
 
-Assuming you already have the whole recording upfront, the example below solves a whole sequence of frames in one call:
+A sequence of frames is given as an `ObservationSequence`. Each frame is a list of keypoint observations as in ["Solving a frame"](single-frame.md#solving-a-frame), and frames may differ in which and how many keypoints they observe. Assuming you already have the whole recording upfront, the example below solves it in one call:
 
 === "Rust"
 
     ```rust
     use std::sync::Arc;
-    use quickik::body_plan::KinematicTree;
-    use quickik::solver::SolverConfig;
-    use quickik::observation::KeypointObservation;
-    use quickik::high_level::SequenceSolver;
+    use flexik::body_plan::KinematicTree;
+    use flexik::observation::{KeypointObservation, ObservationSequence};
+    use flexik::sequential_solver::SequentialSolver;
+    use flexik::solver::SolverConfig;
 
-    let kinematic_tree = Arc::new(KinematicTree::from_json_file("body_plan.json"));
-    let mut seq_solver = SequenceSolver::new(kinematic_tree.clone(), SolverConfig::default());
+    let tree = Arc::new(KinematicTree::from_json_file("body_plan.json")?);
+    let mut config = SolverConfig::default();
+    // Favor natural poses
+    let dof_neutral_prior_weight_hinge = Some(1e-3);
+    let dof_neutral_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_neutral_prior(dof_neutral_prior_weight_hinge, dof_neutral_prior_weight_slide)?;
+    // Favor smooth motion
+    let dof_smoothness_prior_weight_hinge = Some(1e-3);
+    let dof_smoothness_prior_weight_slide = None;  // body has no slide DOFs
+    config.add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge, dof_smoothness_prior_weight_slide)?;
+    let mut solver = SequentialSolver::new(&tree, &config, None)?;  // None: start at neutral pose
 
-    // recording: Vec<Vec<KeypointObservation>>. One inner Vec per frame, each n_joints long.
-    let recording = ...;
+    // frames: Vec<Vec<KeypointObservation>>, one inner Vec per frame
+    let frames = ...;
 
-    let poses = seq_solver.solve_sequence(&recording);
+    let results = solver.solve(&ObservationSequence::from_lists(frames), false, false)?;
     ```
 
 === "Python"
 
     ```python
-    from quickik import KinematicTree, SequenceSolver, SolverConfig
+    import flexik
 
-    kinematic_tree = KinematicTree.from_json_file("body_plan.json")
-    seq_solver = SequenceSolver(kinematic_tree, SolverConfig())
+    tree = flexik.KinematicTree.from_json_file("body_plan.json")
+    config = flexik.SolverConfig()
+    config.add_dof_neutral_prior(hinge_weight=1e-3)
+    config.add_dof_smoothness_prior(hinge_weight=1e-3)
+    solver = flexik.SequentialSolver(tree, config)  # starts at neutral pose by default
 
-    # positions: NDArray of shape (n_frames, n_joints, 3), in kinematic_tree.joints order
-    positions = ...
-    # weights: NDArray of shape (n_frames, n_joints); 0, below, or NaN indicates keypoint is missing
-    weights = ...
+    # frames: list of lists of KeypointObservation, one inner list per frame
+    frames = ...
 
-    poses = seq_solver.solve_sequence(positions, weights)
+    results = solver.solve(flexik.ObservationSequence.from_lists(frames))
     ```
 
-    !!! note "Bigger practical performance win in Python"
-        Python's `solve_sequence` takes `positions`/`weights` NumPy arrays instead of a list of per-frame `KeypointObservation` lists, so it never constructs one Python object per keypoint per frame. That construction is what actually dominates call overhead for a long recording.
+    !!! note "Building sequences from arrays"
+        Constructing one Python `KeypointObservation` per keypoint per frame dominates the call overhead for long recordings. If every frame observes the same keypoints, `ObservationSequence.from_arrays` builds the sequence directly from NumPy arrays instead: `pos_3d` of shape `(n_frames, n_joints, 3)` and `weights_3d` of shape `(n_frames, n_joints)`, both in the body plan's joint order. A weight that isn't positive (including NaN) marks a missing keypoint.
 
-    Any dtype is accepted for `positions`/`weights` (e.g. the common case of a `float64` array) and cast to `float32`, following NumPy's own casting rules.
-
-    !!! note "2D keypoints"
-        `positions`'s last dimension follows `mapper` (see ["From 2D keypoint positions"](2d-keypoints.md)): shape `(n_frames, n_joints, 3)` if `mapper` is `None` (the default), or `(n_frames, n_joints, 2)` if a `Camera`/`XYView` mapper was passed to `SequenceSolver`. A mismatch between the two raises `ValueError`.
+        ```python
+        sequence = flexik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
+        ```
 
 === "C++"
 
     ```cpp
-    #include "quickik.h"
+    #include "flexik.hpp"
 
-    auto tree = quickik::kinematic_tree_from_json_file("body_plan.json");
-    auto seq_solver = quickik::new_sequence_solver(
-        *tree, quickik::default_solver_config(), quickik::no_mapper()
-    );
+    auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file("body_plan.json"));
+    auto config = flexik::SolverConfig::create();
+    // Favor natural poses
+    float dof_neutral_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
+                                                 dof_neutral_prior_weight_slide));
+    // Favor smooth motion
+    float dof_smoothness_prior_weight_hinge = 1e-3f;
+    std::optional<float> dof_smoothness_prior_weight_slide = std::nullopt;  // body has no slide DOFs
+    flexik::unwrap(config->add_dof_smoothness_prior(dof_smoothness_prior_weight_hinge,
+                                                    dof_smoothness_prior_weight_slide));
+    // nullptr: start at neutral pose
+    auto solver = flexik::unwrap(flexik::SequentialSolver::create(*tree, *config, nullptr));
 
-    // flattened_recording is every frame's observations concatenated back to
-    // back: n_joints * n_frames long, frame i at [i * n_joints, (i + 1) * n_joints).
-    auto flattened_recording = ...;  // std::vector<quickik::KeypointObservation>
-    auto observations = rust::Slice<const quickik::KeypointObservation>(
-        flattened_recording.data(), flattened_recording.size()
-    );
+    // One list holding every frame's observations back to back, and how many
+    // of them belong to each frame
+    auto observations = flexik::KeypointObservationList::create();
+    std::vector<size_t> frame_lengths;
+    ...
 
-    auto poses = seq_solver->solve_sequence(observations, tree->n_joints());
+    auto sequence = flexik::unwrap(
+        flexik::ObservationSequence::from_flat(*observations, frame_lengths));
+    auto results = flexik::unwrap(solver->solve(*sequence, false, false));
+    for (const auto& result : *results) {
+        auto dof_values = result.state().dof_values();
+    }
     ```
 
-    !!! note "Explicit `n_joints` in C++"
-        `solve_sequence` needs `n_joints` explicitly in C++, since `flattened_recording` is one long slice rather than a list of per-frame slices – C++ has no nested-container binding across the FFI – so `n_joints` is the stride used to cut that one slice back into individual frames.
+    `ObservationSequence::from_arrays` builds a sequence from flat arrays instead, like Python's `from_arrays` (see the Python tab).
 
-## Solving long sequences in parallel
+`solve` returns one `SolverResult` per frame. As with a single-frame solver, pass `with_fk` to get each frame's fitted keypoint positions as its `keypoint_pos` (see ["Checking fit quality"](single-frame.md#checking-fit-quality)).
 
-A plain `SequenceSolver` only ever uses one thread, and each frame has to finish before the next can start, since every frame warm-starts from the last. For a single long recording, `solve_sequence_segmented_parallel` gets around that: it splits the recording into segments with small overlaps, solves each on its own worker thread (cold-started at the segment's first frame, then warm-started within it), and stitches the results back into one continuous sequence. The overlap does double duty: it gives every segment after the first a running start, since its own copy of the shared frames gets to warm up before it reaches genuinely new ones, and it doubles as a consistency check, since two independent solves of the same frames should agree closely. When they don't, by more than `overlap_tolerance`, a warning is logged and the earlier segment's version is kept.
+## Solving frame by frame (real-time)
 
-The parallel configuration bundles the segment length and overlap, a consistency-check tolerance, and the worker count:
-
-- **`segment_len`/`overlap_len`:** length of each segment and of the overlap between consecutive segments, in frames.
-- **`overlap_tolerance`:** the per-DOF angle disagreement (radians) allowed between overlapping frames before logging the warning described above.
-- **`n_workers`:** a positive value is used directly, clipped down (with a warning) if it exceeds the available core count. A negative value counts backward from all available cores: `-1` uses all, `-2` uses all but one, etc. `0` is invalid.
-
-The example below splits a long recording into segments explicitly:
+When frames arrive one at a time (e.g., from a live camera), call `step` with each frame's observations instead. The solver keeps a running state across calls, so `step` and `solve` can be mixed freely: `solve` is just `step` for every frame of the sequence in order.
 
 === "Rust"
 
     ```rust
-    use quickik::high_level::{ParallelSolveConfig, solve_sequence_segmented_parallel};
-
-    let parallel_config = ParallelSolveConfig {
-        segment_len: 200,
-        overlap_len: 10,
-        overlap_tolerance: 0.05,
-        n_workers: -1, // -1 = all available threads, -2 = all but one, etc.
-    };
-
-    // long_recording: Vec<Vec<KeypointObservation>>. One inner Vec per frame, each n_joints long.
-    let long_recording = ...;
-
-    let poses = solve_sequence_segmented_parallel(
-        &kinematic_tree,
-        SolverConfig::default(),
-        &long_recording,
-        parallel_config,
-    );
+    let result = solver.step(&observations, false, false)?;
     ```
 
 === "Python"
 
     ```python
-    import numpy as np
-    from quickik import ParallelSolveConfig, solve_sequence_segmented_parallel
-
-    parallel_config = ParallelSolveConfig(
-        segment_len=200,
-        overlap_len=10,
-        overlap_tolerance=0.05,
-        n_workers=-1,  # -1 = all available threads, -2 = all but one, etc.
-    )
-
-    # long_positions: NDArray of shape (n_frames, n_joints, 3), in kinematic_tree.joints order
-    long_positions = ...
-    # long_weights: NDArray of shape (n_frames, n_joints); 0, below, or NaN indicates keypoint is missing
-    long_weights = ...
-
-    poses = solve_sequence_segmented_parallel(
-        kinematic_tree, SolverConfig(), long_positions, long_weights, parallel_config
-    )
+    result = solver.step(observations)
     ```
-
-    Like `solve_sequence` above, `long_positions`/`long_weights` accept any dtype and are cast to `float32`; `long_positions`'s last dimension is 2 instead of 3 if `mapper` is a `Camera`/`XYView` (see the note above).
 
 === "C++"
 
     ```cpp
-    // flattened_long_recording is n_joints * n_frames long, same flattened layout
-    // as solve_sequence
-    auto flattened_long_recording = ...;
-
-    quickik::ParallelSolveConfig parallel_config{200, 10, 0.05f, -1};
-
-    // Wrap all observations in a Rust Slice view
-    auto observations = rust::Slice<const quickik::KeypointObservation>(
-        flattened_long_recording.data(), flattened_long_recording.size()
-    );
-    auto poses = quickik::solve_sequence_segmented_parallel(
-        *tree,
-        quickik::default_solver_config(),
-        observations,
-        tree->n_joints(),
-        parallel_config,
-        quickik::no_mapper()
-    );
-
-    // poses is a StateList, not a std::vector<State>. Read it out with .len()/.at(i).
-    for (size_t i = 0; i < poses->len(); i++) {
-        auto pose = poses->at(i);
-    }
+    auto result = flexik::unwrap(solver->step(*observations, false, false));
     ```
 
-If you'd rather not tune `segment_len`/`overlap_len` yourself, a `for_recording` constructor (C++: the free function `parallel_solve_config_for_recording`) builds a `ParallelSolveConfig` that spreads `total_len` frames evenly across every available core – one segment per core, sized by simple division plus a fixed default overlap. Build a `ParallelSolveConfig` directly, as above, for finer control over cold-start frequency.
+The running state is available as `state`. To start a new, unrelated stream, call `reset` with a new initial state (or none for the neutral pose); this also deactivates the smoothness priors for the next frame, since there is no previous frame to be smooth with. Independent streams (e.g., one per tracked subject) should each get their own `SequentialSolver`.
 
-In C++, this takes the same flattened-slice-plus-`n_joints` layout as `solve_sequence` above (there's no way to pass a list of per-frame observation lists directly across the FFI). The results come back as a `StateList` rather than a plain vector, as shown above.
+## Solving long sequences in parallel
 
-Independent sequences (e.g. one per subject or one per camera) don't need this machinery. Just solve each with its own `SequenceSolver` and parallelize however you like (a thread pool, Rust's [Rayon](https://docs.rs/rayon/latest/rayon/), Python's [multiprocessing](https://docs.python.org/3/library/multiprocessing.html) or [Joblib](https://joblib.readthedocs.io/), etc.).
+A plain `solve` only ever uses one thread, and each frame has to finish before the next can start, since every frame warm-starts from the last. For a long recording, `solve_parallel` gets around that: it splits the sequence into up to `n_workers` contiguous chunks of near-equal length, and solves each on its own thread. Each chunk starts at the neutral pose, and every chunk but the first starts `n_overlap` frames early and discards the results of those warm-up frames, so its first real frame is warm-started and has a previous frame for the smoothness priors. `solve_parallel` never reads or writes the running state of `step`/`solve`.
+
+- **`n_workers`:** a positive value is used directly, clipped down (with a warning) if it exceeds the available core count. A negative value counts backward from all available cores: `-1` uses all, `-2` uses all but one, etc. `0` is invalid.
+- **`n_overlap`:** the number of warm-up frames per chunk. `0` makes chunks fully independent.
+
+The example below solves a long recording on all cores, with 10 warm-up frames per chunk:
+
+=== "Rust"
+
+    ```rust
+    let results = solver.solve_parallel(&sequence, -1, 10, false, false)?;
+    ```
+
+=== "Python"
+
+    ```python
+    results = solver.solve_parallel(sequence, n_workers=-1, n_overlap=10)
+    ```
+
+=== "C++"
+
+    ```cpp
+    auto results = flexik::unwrap(solver->solve_parallel(*sequence, -1, 10, false, false));
+    ```
+
+Independent sequences (e.g., one per subject or one per camera) don't need this machinery. Just solve each with its own `SequentialSolver` and parallelize however you like (a thread pool, Rust's [Rayon](https://docs.rs/rayon/latest/rayon/), Python's [multiprocessing](https://docs.python.org/3/library/multiprocessing.html) or [Joblib](https://joblib.readthedocs.io/), etc.).
+
+## Solving independent batches (no warm start)
+
+Some workloads solve many *independent* frames rather than a continuous stream, e.g., shuffled minibatches when training a pose model with an autodiff framework. `BatchedSolver` covers this: every `solve` call starts each item fresh at the neutral pose (no warm start) and solves the whole batch in parallel on its own thread pool. The batch is given as an `ObservationSequence`, one frame per item. Since items are independent, smoothness priors are not allowed, and since results always report the root pose, the body plan must have a free-floating base. `BatchedSolver` is available in Rust and Python only.
+
+=== "Rust"
+
+    ```rust
+    use flexik::batched_solver::BatchedSolver;
+
+    let batched_solver = BatchedSolver::new(&tree, &config, -1)?;  // n_workers = -1: all cores
+    let result = batched_solver.solve(&batch, true, false)?;  // with_grad = true
+    ```
+
+=== "Python"
+
+    ```python
+    batched_solver = flexik.BatchedSolver(tree, config)  # n_workers=-1: all cores
+
+    # positions: (batch_size, n_joints, 3); weights: (batch_size, n_joints)
+    batch = flexik.ObservationSequence.from_arrays(pos_3d=positions, weights_3d=weights)
+    result = batched_solver.solve(batch, with_grad=True)
+    print(result.dof_values.shape)  # (batch_size, n_dofs)
+    ```
+
+    `flexik.torch.SolveIK` (or its `nn.Module` wrapper, `FlexIKSolve`) wraps this in a differentiable PyTorch function: it uses the Jacobian and Cholesky factor returned with `with_grad=True` to differentiate the solved pose with respect to the observed positions (via implicit differentiation).
+
+Unlike the other solvers, `BatchedSolver.solve` returns a single `BatchedSolverResult` with per-item arrays stacked together (`dof_values`, `root_pos`, `root_quat`, etc.). See the [API references](../api/python.md) for details.

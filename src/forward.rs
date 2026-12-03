@@ -1,229 +1,186 @@
-//! This module implements forward kinematics, including the tracking of the
-//! Jacobian of the keypoint positions with respect to the state variables.
+//! Forward kinematics, including the Jacobian of each keypoint's position with
+//! respect to the state. Public for users who only need FK (e.g. to render a
+//! known pose); the solvers use the same code.
+//!
+//! The tree is traversed as a flat loop over its precomputed parent-before-
+//! child order. Each joint's world transform and each DOF's world axis/origin
+//! are stored in arrays indexed by joint and by flat DOF index respectively, so
+//! a keypoint's Jacobian can read all of its upstream DOFs directly: they all
+//! belong to strict ancestors, which were visited earlier.
 
-use nalgebra::{DMatrix, Unit, UnitQuaternion, Vector3};
+use std::sync::Arc;
 
-use crate::body_plan::{DofType, Joint, KinematicTree};
+use nalgebra::{DMatrix, Isometry3, Translation3, UnitQuaternion, Vector3};
+
+use crate::body_plan::{DofType, KinematicTree};
+use crate::error::Result;
 use crate::state::State;
 
-#[derive(Clone, Copy, Debug)]
-struct Frame {
-    origin: Vector3<f32>,
-    rotation: UnitQuaternion<f32>,
-}
-
-/// A record of a single DOF's current configuration.
-struct DofRecord {
-    /// DOF's flat index in the state vector, starting from the tree's
-    /// [`n_root_dofs`](crate::body_plan::KinematicTree::n_root_dofs)
-    state_idx: usize,
-    /// Hinge or slide.
-    dof_type: DofType,
-    /// DOF's rotation/translation axis in world coordinates
-    axis_world: Vector3<f32>,
-    /// Origin of the joint that this DOF belongs to, in world coordinates, as
-    /// of just before this DOF's own contribution is applied. Only used for
-    /// `Hinge` DOFs; irrelevant for slide DOFs, whose Jacobian column is
-    /// `axis_world` regardless of position.
-    origin_world: Vector3<f32>,
-}
-
-/// Reusable workspace for forward kinematics computations, including memory
-/// buffers that should be allocated once and reused across multiple (typically
-/// all) calls to [`evaluate_fwdkin`].
+/// Buffers for [`forward_kinematics`], allocated once per tree and reused
+/// across calls.
+#[derive(Clone)]
 pub struct ForwardKinematicsWorkspace {
-    /// Number of joints (and therefore keypoints) in the kinematic tree
-    n_joints: usize,
-    /// Keypoint positions in world coordinates
-    pub kpt_positions: Vec<Vector3<f32>>,
-    /// Stacked per-keypoint Jacobians:
-    /// keypoint k's `3 x state_dim` block is rows `3*k .. 3*k+3`
-    pub kpt_jacobian: DMatrix<f32>,
-    /// Records of which DOFs can affect each keypoint's position. This enables
-    /// sparse Jacobian computation in the solver, since most DOFs do not impact
-    /// any given keypoint.
-    pub relevant_dof_idxs_by_joint: Vec<Vec<usize>>,
-    /// Records of all DOFs in the kinematic tree in order of their flat indices
-    dof_records: Vec<DofRecord>,
+    kinematic_tree: Arc<KinematicTree>,
+    keypoint_positions: Vec<Vector3<f32>>,
+    /// Compact per-keypoint Jacobians: column `i` of keypoint `k`'s is the
+    /// derivative w.r.t. state index `tree.upstream_state_indices(k)[i]`. Every
+    /// other column of the full Jacobian is zero.
+    jacobian_columns: Vec<Vec<Vector3<f32>>>,
+    /// World transform of each joint, including its own DOFs (what its
+    /// children are placed relative to).
+    joint_transforms: Vec<Isometry3<f32>>,
+    /// World axis of each DOF, by flat DOF index.
+    dof_axes_world: Vec<Vector3<f32>>,
+    /// World position of each DOF's joint origin just before that DOF is
+    /// applied, by flat DOF index. Only read for hinges.
+    dof_origins_world: Vec<Vector3<f32>>,
 }
 
 impl ForwardKinematicsWorkspace {
-    pub fn new(kinematic_tree: &KinematicTree) -> Self {
+    pub fn new(kinematic_tree: &Arc<KinematicTree>) -> Self {
         let n_joints = kinematic_tree.n_joints();
-        let state_dim = kinematic_tree.state_dim();
+        let n_dofs = kinematic_tree.n_dofs();
         Self {
-            n_joints,
-            kpt_positions: vec![Vector3::zeros(); n_joints],
-            kpt_jacobian: DMatrix::zeros(3 * n_joints, state_dim),
-            relevant_dof_idxs_by_joint: std::iter::repeat_with(|| Vec::with_capacity(state_dim))
-                .take(n_joints)
+            keypoint_positions: vec![Vector3::zeros(); n_joints],
+            jacobian_columns: (0..n_joints)
+                .map(|k| vec![Vector3::zeros(); kinematic_tree.upstream_state_indices(k).len()])
                 .collect(),
-            dof_records: Vec::with_capacity(kinematic_tree.n_dofs()),
+            joint_transforms: vec![Isometry3::identity(); n_joints],
+            dof_axes_world: vec![Vector3::zeros(); n_dofs],
+            dof_origins_world: vec![Vector3::zeros(); n_dofs],
+            kinematic_tree: Arc::clone(kinematic_tree),
         }
     }
+
+    pub fn kinematic_tree(&self) -> &Arc<KinematicTree> {
+        &self.kinematic_tree
+    }
+
+    /// World-frame keypoint positions from the last [`forward_kinematics`]
+    /// call, in joint order.
+    pub fn keypoint_positions(&self) -> &[Vector3<f32>] {
+        &self.keypoint_positions
+    }
+
+    /// Dense `(3 * n_joints, state_dim)` Jacobian of
+    /// [`keypoint_positions`](Self::keypoint_positions) w.r.t. the state:
+    /// keypoint `k`'s position is rows `3k..3k + 3`. Assembled from the
+    /// internal compact form on each call.
+    pub fn jacobian(&self) -> DMatrix<f32> {
+        let tree = &self.kinematic_tree;
+        let mut jacobian = DMatrix::zeros(3 * tree.n_joints(), tree.state_dim());
+        for k in 0..tree.n_joints() {
+            let columns = self.keypoint_jacobian(k);
+            let state_indices = tree.upstream_state_indices(k);
+            for (column, &state_idx) in columns.iter().zip(state_indices) {
+                for axis in 0..3 {
+                    jacobian[(3 * k + axis, state_idx)] = column[axis];
+                }
+            }
+        }
+        jacobian
+    }
+
+    /// Keypoint `joint_idx`'s compact Jacobian: one column per entry of
+    /// `tree.upstream_state_indices(joint_idx)`.
+    #[inline]
+    pub(crate) fn keypoint_jacobian(&self, joint_idx: usize) -> &[Vector3<f32>] {
+        &self.jacobian_columns[joint_idx]
+    }
 }
-pub fn evaluate_fwdkin(workspace: &mut ForwardKinematicsWorkspace, state: &State) {
-    debug_assert_eq!(workspace.n_joints, state.kinematic_tree.n_joints());
 
-    // Matrix::fill is a generic, unspecialized per-element loop and it's ~60x
-    // slower than filling the underlying contiguous storage directly using
-    // matrix.as_mut_slice().fill.
-    workspace.kpt_jacobian.as_mut_slice().fill(0.0);
-    workspace.dof_records.clear();
-
-    let root_frame = Frame {
-        origin: state.root_pos,
-        rotation: state.root_rot,
-    };
-    traverse_dfs(workspace, state, state.kinematic_tree.root_idx, root_frame);
+/// Computes every keypoint's world position for `state` and its Jacobian
+/// w.r.t. the state. Results are read from `workspace`. Returns an error if
+/// `state` isn't built on the workspace's tree or doesn't have one value per
+/// DOF.
+pub fn forward_kinematics(workspace: &mut ForwardKinematicsWorkspace, state: &State) -> Result<()> {
+    state.check_tree(&workspace.kinematic_tree, "workspace")?;
+    forward_kinematics_unchecked(workspace, state);
+    Ok(())
 }
 
-/// Recursively traverses the kinematic tree in depth-first order, unrolling
-/// forward kinematics and recording the Jacobian of each keypoint with respect
-/// to the DOF states.
-fn traverse_dfs(
+/// [`forward_kinematics`] without the argument check, for the solver's hot
+/// loop (which checks once per solve instead).
+pub(crate) fn forward_kinematics_unchecked(
     workspace: &mut ForwardKinematicsWorkspace,
     state: &State,
-    curr_joint_idx: usize,
-    parent_frame: Frame,
 ) {
-    let joint = &state.kinematic_tree.joints[curr_joint_idx];
+    let tree = &workspace.kinematic_tree;
+    let root_transform = Isometry3::from_parts(Translation3::from(state.root_pos), state.root_quat);
 
-    let n_records_before = workspace.dof_records.len();
-    let (joint_origin, frame) =
-        evaluate_frame_at_joint(joint, parent_frame, state, &mut workspace.dof_records);
-
-    // A joint's own DOFs (hinge or slide) never move its own keypoint, only its
-    // descendants' (see this module's doc comment on `joint_origin` in
-    // `evaluate_frame_at_joint`). So the keypoint and its Jacobian use
-    // `joint_origin` (computed before this joint's own DOFs) rather than
-    // `frame.origin` (which children use, and which does reflect them).
-    workspace.kpt_positions[curr_joint_idx] = joint_origin;
-    write_keypoint_jacobian(
-        &mut workspace.kpt_jacobian,
-        state,
-        curr_joint_idx,
-        joint_origin,
-        &workspace.dof_records[..n_records_before],
-    );
-
-    // Record which DOFs can affect this keypoint. Root pos/rot (if any --
-    // empty for a fixed-base tree) affect all.
-    workspace.relevant_dof_idxs_by_joint[curr_joint_idx].clear();
-    workspace.relevant_dof_idxs_by_joint[curr_joint_idx]
-        .extend(0..state.kinematic_tree.n_root_dofs());
-    for i in 0..n_records_before {
-        let state_idx = workspace.dof_records[i].state_idx;
-        workspace.relevant_dof_idxs_by_joint[curr_joint_idx].push(state_idx);
-    }
-
-    for &child_idx in state.kinematic_tree.children_indices(curr_joint_idx) {
-        traverse_dfs(workspace, state, child_idx, frame);
-    }
-    workspace.dof_records.truncate(n_records_before);
-}
-
-/// Compute the frame of a single joint in world coordinates.
-///
-/// Returns `(joint_origin, frame)`: `joint_origin` is this joint's own
-/// keypoint position, fixed by the parent frame and this joint's constant
-/// offset alone (not moved by this joint's own DOFs, only by its ancestors).
-/// `frame` additionally contains this joint's own DOFs (both its rotation and
-/// origin). The origin is shifted by any slide DOFs and is what its children
-/// are positioned relative to.
-fn evaluate_frame_at_joint(
-    joint: &Joint,
-    parent_frame: Frame,
-    state: &State,
-    dof_records: &mut Vec<DofRecord>,
-) -> (Vector3<f32>, Frame) {
-    // Start with parent frame...
-    let own_origin = parent_frame.origin + parent_frame.rotation * joint.offset_pos;
-    let mut rotation = parent_frame.rotation * joint.offset_quat;
-    let mut origin_for_children = own_origin;
-    let n_root_dofs = state.kinematic_tree.n_root_dofs();
-
-    // ... then apply the joint's own DOFs
-    for (i, dof) in joint.dofs.iter().enumerate() {
-        let axis_local = dof.axis;
-        let axis_world = rotation * axis_local;
-        let record = DofRecord {
-            state_idx: n_root_dofs + joint.dof_offset + i,
-            dof_type: dof.dof_type,
-            axis_world,
-            origin_world: origin_for_children,
+    for &j in tree.traversal_order() {
+        let joint = &tree.joints()[j];
+        let parent_transform = match joint.parent {
+            None => root_transform,
+            Some(p) => workspace.joint_transforms[p],
         };
-        dof_records.push(record);
 
-        let value = state.dof_angles[joint.dof_offset + i]; // angle or slide pos
-        match dof.dof_type {
-            DofType::Hinge => {
-                // `Dof::axis` is already unit. Skip re-normalization here in
-                // the hot loop.
-                let unit_axis_local = Unit::new_unchecked(axis_local);
-                rotation *= UnitQuaternion::from_axis_angle(&unit_axis_local, value);
+        // The keypoint sits at the joint origin before the joint's own DOFs are
+        // applied: a joint's own DOFs only move its descendants.
+        let keypoint_pos =
+            parent_transform.translation.vector + parent_transform.rotation * joint.offset_pos;
+        let mut rotation = parent_transform.rotation * joint.offset_quat;
+        let mut origin = keypoint_pos;
+        let dof_start = tree.joint_dof_start_indices()[j];
+        for (i, dof) in joint.dofs.iter().enumerate() {
+            let d = dof_start + i;
+            let axis_world = rotation * dof.axis.into_inner();
+            workspace.dof_axes_world[d] = axis_world;
+            workspace.dof_origins_world[d] = origin;
+            let value = state.dof_values[d];
+            match dof.dof_type {
+                DofType::Hinge => rotation *= UnitQuaternion::from_axis_angle(&dof.axis, value),
+                DofType::Slide => origin += axis_world * value,
             }
-            DofType::Slide => origin_for_children += axis_world * value,
         }
-    }
+        workspace.joint_transforms[j] = Isometry3::from_parts(Translation3::from(origin), rotation);
+        workspace.keypoint_positions[j] = keypoint_pos;
 
-    (
-        own_origin,
-        Frame {
-            origin: origin_for_children,
-            rotation,
-        },
-    )
+        fill_keypoint_jacobian(
+            tree,
+            state,
+            keypoint_pos,
+            tree.upstream_state_indices(j),
+            &workspace.dof_axes_world,
+            &workspace.dof_origins_world,
+            &mut workspace.jacobian_columns[j],
+        );
+    }
 }
 
-/// Write the Jacobian of a single keypoint with respect to the state variables
-fn write_keypoint_jacobian(
-    jacobian: &mut DMatrix<f32>,
+/// Writes one keypoint's compact Jacobian columns. Upstream state indices are
+/// ascending, so the root's columns (if any) come first.
+fn fill_keypoint_jacobian(
+    tree: &KinematicTree,
     state: &State,
-    node_idx: usize,
-    pos: Vector3<f32>,
-    dof_records_until_now: &[DofRecord],
+    keypoint_pos: Vector3<f32>,
+    state_indices: &[usize],
+    dof_axes_world: &[Vector3<f32>],
+    dof_origins_world: &[Vector3<f32>],
+    columns: &mut [Vector3<f32>],
 ) {
-    let row0 = 3 * node_idx;
-    let row1: usize = row0 + 1;
-    let row2: usize = row0 + 2;
-
-    // A fixed-base tree's root isn't a state variable at all, so it
-    // contributes no Jacobian columns.
-    if state.kinematic_tree.n_root_dofs() > 0 {
-        // Root translation (state cols 0..3):
-        // Moving the root moves every keypoint by the same amount
-        jacobian[(row0, 0)] = 1.0;
-        jacobian[(row1, 1)] = 1.0;
-        jacobian[(row2, 2)] = 1.0;
-
-        // Root rotation (state cols 3..6):
-        // Rotate about the root's current position
-        let radius = pos - state.root_pos;
-        for (i, axis) in [Vector3::x(), Vector3::y(), Vector3::z()]
-            .iter()
-            .enumerate()
-        {
-            let d = axis.cross(&radius);
-            jacobian[(row0, 3 + i)] = d.x;
-            jacobian[(row1, 3 + i)] = d.y;
-            jacobian[(row2, 3 + i)] = d.z;
-        }
+    let n_root_dofs = tree.n_root_dofs();
+    if n_root_dofs > 0 {
+        // Root translation moves every keypoint by the same amount.
+        columns[0] = Vector3::x();
+        columns[1] = Vector3::y();
+        columns[2] = Vector3::z();
+        // Root rotation (world-frame axis-angle) rotates about the root's
+        // position: `e_i x r` for each world axis `e_i`.
+        let r = keypoint_pos - state.root_pos;
+        columns[3] = Vector3::new(0.0, -r.z, r.y);
+        columns[4] = Vector3::new(r.z, 0.0, -r.x);
+        columns[5] = Vector3::new(-r.y, r.x, 0.0);
     }
-
-    // Upstream joint dofs. Note that each keypoint is only affected by a few
-    // DOFs, so this is rather sparse
-    for record in dof_records_until_now {
-        let jac = match record.dof_type {
-            // Rotating about `axis_world` through `origin_world` moves a
-            // point in its orbit: standard angular-velocity cross product.
-            DofType::Hinge => record.axis_world.cross(&(pos - record.origin_world)),
-            // Sliding along `axis_world` moves every downstream point by the
-            // same amount along that direction, regardless of position.
-            DofType::Slide => record.axis_world,
+    let dof_columns = columns[n_root_dofs..].iter_mut();
+    for (column, &state_idx) in dof_columns.zip(&state_indices[n_root_dofs..]) {
+        let d = state_idx - n_root_dofs;
+        *column = match tree.dof_types()[d] {
+            // Rotating about `axis` through `origin` moves the point along its
+            // orbit: the "angular velocity" cross product.
+            DofType::Hinge => dof_axes_world[d].cross(&(keypoint_pos - dof_origins_world[d])),
+            // Sliding moves every downstream point along the axis.
+            DofType::Slide => dof_axes_world[d],
         };
-        jacobian[(row0, record.state_idx)] = jac.x;
-        jacobian[(row1, record.state_idx)] = jac.y;
-        jacobian[(row2, record.state_idx)] = jac.z;
     }
 }

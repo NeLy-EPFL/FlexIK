@@ -1,12 +1,14 @@
 """Aggregates every benchmark's results/<name>-<body>.json into a markdown
 comparison table (one per body, always) and a single bar chart (if
-matplotlib is available) comparing both bodies at once -- currently
+matplotlib is available) comparing both bodies at once - currently
 `neuromechfly` (a fly) and `g1` (a Unitree G1 humanoid; see
 ../preprocessing/README.md for how its assets are generated). Every result
 JSON carries a `"body"` field; this script groups by it and writes
-`comparison.svg` with each library's bar replaced by a NeuroMechFly/G1 pair.
+`comparison.{pdf,svg}` with each library's bar replaced by a NeuroMechFly/G1
+pair, plus `comparison-logx.{pdf,svg}`, the same chart with a log-scale x axis
+and half-width panels.
 
-Only `formulation: "whole-tree"` results are compared here -- results
+Only `formulation: "whole-tree"` results are compared here - results
 solving the body's actual problem (floating base + every limb/keypoint,
 jointly). Any result with a different `formulation` (e.g. a fixed-base,
 single-chain-only library that can't be reformulated to solve the whole-tree
@@ -24,26 +26,36 @@ from pathlib import Path
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# QuickIK/RBDL/Pinocchio all cap their Gauss-Newton solve at this many
-# iterations by default (early-stop tolerances usually trigger sooner); KDL
-# uses a higher nominal cap but converges within the same range in practice
-# (see extern/kdl/README.md).
+# Every library's solve is capped at this many iterations per frame.
 MAX_ITERATIONS_PER_SOLVE = 10
 
-# Padding past the widest bar's tip, as a fraction of that bar's value --
+# Padding past the widest bar's tip, as a fraction of that bar's value -
 # leaves room for that bar's value label.
 XLIM_PAD = 1.15
+# Same as XLIM_PAD, for the log-x chart: a multiplicative pad is a fixed
+# distance on a log axis, so it needs to be larger there.
+LOG_XLIM_PAD = 4.0
 
-# One column, one row per metric: mean latency, then fixed-iteration
-# latency, then single-thread throughput, then multi-thread throughput.
+# Width of each panel's axes (inches) in the linear-x chart; the log-x chart's
+# panels are half as wide. Margins are fixed in inches so that halving the
+# panel width doesn't also squeeze the library labels.
+PANEL_WIDTH = 5.84
+LEFT_MARGIN = 1.92
+RIGHT_MARGIN = 0.24
+
+# One column, one row per metric: fixed-iteration latency, then mean latency,
+# then single-thread throughput, then multi-thread throughput. Fixed-iteration
+# latency comes first because it compares the same amount of work per frame:
+# the libraries' early-stopping rules differ (RBDL's and KDL's can't be made to
+# match FlexIK's), so mean latency partly reflects those rules.
 # "scale" converts the raw JSON units (us, fps) to the panel's own axis unit
 # (ms, kFPS); a bar under 1 (in that unit) instead displays its label in
-# "small_unit" (us, FPS) -- see format_value -- without changing the bar's
+# "small_unit" (us, FPS) - see format_value - without changing the bar's
 # own length, which always stays in the panel's one fixed axis unit.
 METRICS = [
     {
-        "key": "single_frame_latency_us",
-        "title": "Mean single-frame latency (with early stopping)",
+        "key": "single_frame_latency_max_us",
+        "title": f"Single-frame latency (fixed {MAX_ITERATIONS_PER_SOLVE} iterations)",
         "xlabel": "Latency (ms)",
         "unit": "ms",
         "small_unit": "μs",
@@ -51,8 +63,8 @@ METRICS = [
         "row": 0,
     },
     {
-        "key": "single_frame_latency_max_us",
-        "title": f"Single-frame latency (fixed {MAX_ITERATIONS_PER_SOLVE} iterations)",
+        "key": "single_frame_latency_us",
+        "title": "Mean single-frame latency (with early stopping)",
         "xlabel": "Latency (ms)",
         "unit": "ms",
         "small_unit": "μs",
@@ -82,45 +94,47 @@ METRICS = [
 # Explicit display order (not alphabetical): language variants of the same
 # library grouped together, fastest-per-library first.
 ORDER = [
-    "quickik-rust",
-    "quickik-cpp",
-    "quickik-python",
+    "flexik-rust",
+    "flexik-cpp",
+    "flexik-python",
     "rbdl",
     "rbdl-python",
     "pinocchio-cpp",
+    "pinocchio-cpp-f32",
     "pinocchio",
     "kdl",
 ]
 DISPLAY_NAMES = {
-    "quickik-rust": "QuickIK (Rust)",
-    "quickik-python": "QuickIK (Python)",
-    "quickik-cpp": "QuickIK (C++)",
+    "flexik-rust": "FlexIK (Rust)",
+    "flexik-python": "FlexIK (Python)",
+    "flexik-cpp": "FlexIK (C++)",
     "kdl": "KDL",
     "pinocchio": "Pinocchio (Python)",
     "pinocchio-cpp": "Pinocchio (C++)",
+    "pinocchio-cpp-f32": "Pinocchio (C++, f32)",
     "rbdl": "RBDL (C++)",
     "rbdl-python": "RBDL (Python)",
 }
 # Bar color now encodes which body a bar belongs to (every library's bar
-# pair uses the same two colors); QuickIK is instead called out via
-# HIGHLIGHT_COLOR, QUICKIK_ALPHA/OTHER_ALPHA, and bold text below, since it
+# pair uses the same two colors); FlexIK is instead called out via
+# HIGHLIGHT_COLOR, FLEXIK_ALPHA/OTHER_ALPHA, and bold text below, since it
 # no longer has a color of its own.
 NEUROMECHFLY_COLOR = "#4051b5"
 G1_COLOR = "#2fb170"
-# Background band behind QuickIK's bars (its 3 language variants, 2 bars --
-# one per body -- each), since color no longer distinguishes it. zorder=0,
+# Background band behind FlexIK's bars (its 3 language variants, 2 bars -
+# one per body - each), since color no longer distinguishes it. zorder=0,
 # entirely behind the (zorder=3) bars, so it only ever shows through the
 # gaps between and around them.
 HIGHLIGHT_COLOR = "#ffec3d"
 HIGHLIGHT_ALPHA = 0.3
-# QuickIK's bars are fully opaque; every other library's are dimmed, one
-# more way (besides HIGHLIGHT_COLOR and bold text) that QuickIK stands out.
-QUICKIK_ALPHA = 1.0
+# FlexIK's bars are fully opaque; every other library's are dimmed, one
+# more way (besides HIGHLIGHT_COLOR and bold text) that FlexIK stands out.
+FLEXIK_ALPHA = 1.0
 OTHER_ALPHA = 0.5
 TEXT_NUMBER_FONTSIZE = 8
 # Open Sans isn't bundled with matplotlib (unlike DejaVu Sans, its default);
 # fetched on demand into fonts/ (gitignored, not vendored) rather than
-# assumed installed system-wide -- see register_fonts().
+# assumed installed system-wide - see register_fonts().
 FONT_FAMILY = "Open Sans"
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
 
@@ -143,15 +157,15 @@ def load_results():
     all_results = []
     for path in sorted(RESULTS_DIR.glob("*.json")):
         data = json.loads(path.read_text())
-        # quickik-scaling.json is a list of weak-scaling data points (see
-        # plot_scaling.py), not a single-library result -- skip it here.
+        # flexik-scaling.json is a list of weak-scaling data points (see
+        # plot_scaling.py), not a single-library result - skip it here.
         # errors-<body>.json is plot_2d_comparison.py's own per-frame
         # fit-residual distribution data (no "name"/"formulation" keys),
-        # not a per-library result either -- skip that too. So is
-        # quickik-rust-2d-xyview-<body>.json (an "observation" override of
-        # quickik-rust's own 3D result, also only used by
-        # plot_2d_comparison.py) -- without this it'd show up here as a
-        # second, indistinguishable "quickik-rust" row.
+        # not a per-library result either - skip that too. So is
+        # flexik-rust-2d-xyview-<body>.json (an "observation" override of
+        # flexik-rust's own 3D result, also only used by
+        # plot_2d_comparison.py) - without this it'd show up here as a
+        # second, indistinguishable "flexik-rust" row.
         if isinstance(data, dict) and "name" in data and "observation" not in data:
             all_results.append(data)
     included = [r for r in all_results if r.get("formulation") == "whole-tree"]
@@ -194,7 +208,7 @@ def print_table(results, excluded):
     if excluded:
         names = ", ".join(r["name"] for r in excluded)
         print(
-            f"\nExcluded (different, easier problem -- fixed base, per-leg, tip-only, not "
+            f"\nExcluded (different, easier problem - fixed base, per-leg, tip-only, not "
             f"comparable to the whole-tree rows above): {names}. See their own "
             f"../extern/<name>/README.md."
         )
@@ -207,7 +221,7 @@ def print_table(results, excluded):
 
 
 def round_sig(value, sig=3):
-    """Rounds to `sig` significant digits -- e.g. round_sig(6405, 3) == 6410,
+    """Rounds to `sig` significant digits - e.g. round_sig(6405, 3) == 6410,
     round_sig(0.1498, 3) == 0.15."""
     if value == 0:
         return 0.0
@@ -219,11 +233,11 @@ def round_sig(value, sig=3):
 
 def format_value(value, unit=None, small_unit=None, sig=3):
     """Fixed-point, never scientific, no thousand separator, no parens,
-    rounded to `sig` significant digits -- e.g. '6.41 ms' or '32.9 kFPS',
+    rounded to `sig` significant digits - e.g. '6.41 ms' or '32.9 kFPS',
     never '1.06e+04' or '6,405.2'.
 
     If `small_unit` is given and `value` is under 1 (in `unit`), displays in
-    `small_unit` instead (x1000) -- e.g. '110 μs' rather than '0.110 ms' --
+    `small_unit` instead (x1000) - e.g. '110 μs' rather than '0.110 ms' -
     purely a label readability choice; the bar's own length stays in `unit`
     regardless."""
     if small_unit and unit and abs(value) < 1:
@@ -242,29 +256,11 @@ def despine(ax, hidden=("top", "right")):
         ax.spines[side].set_visible(False)
 
 
-# Charts are saved as SVG with fonttype="none" (see plot_chart()), so this
-# family list -- not just its first entry -- ends up verbatim in the SVG's
-# font-family CSS: matplotlib writes the whole list, and its own generic
-# "sans-serif" keyword expands to a further list of real font names. That
-# matters because the SVG is displayed in the *viewer's* browser, which may
-# not have Open Sans available (blocked/failed webfont fetch, no matching
-# local install) -- with only "Open Sans" and no fallback, a failed match
-# falls through to the browser's own document default, which is commonly a
-# *serif* font, not a generic sans one.
-FONT_FALLBACK_CHAIN = [
-    "-apple-system",
-    "BlinkMacSystemFont",
-    "Helvetica",
-    "Arial",
-    "sans-serif",
-]
-
-
 def register_fonts():
     """Registers the locally-fetched Open Sans TTFs with matplotlib's font
-    manager, if present, and returns the font family list (Open Sans first,
-    if found) to assign to `rcParams["font.family"]`. Not vendored -- fetch
-    once with:
+    manager, if present, and returns the font family list (Open Sans if
+    found, DejaVu Sans otherwise) to assign to `rcParams["font.family"]`. Not
+    vendored - fetch once with:
 
         mkdir -p fonts
         curl -sL -o fonts/OpenSans-Regular.ttf \\
@@ -272,25 +268,42 @@ def register_fonts():
         curl -sL -o fonts/OpenSans-Bold.ttf \\
             "https://fonts.gstatic.com/s/opensans/v44/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4dVJWUgsg-1y4n.ttf"
     """
-    import logging
-
     import matplotlib.font_manager as fm
-
-    # Every fallback name past the first is expected to be missing on
-    # whatever machine renders this chart -- they're for the SVG's viewer,
-    # not this process -- so the resulting "findfont: Font family ... not
-    # found" spam is noise, not something to fix.
-    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
     ttfs = list(FONTS_DIR.glob("OpenSans-*.ttf"))
     if not ttfs:
         print(
-            f"({FONT_FAMILY} not found under {FONTS_DIR} -- falling back to DejaVu Sans; see register_fonts()'s docstring to fetch it)"
+            f"({FONT_FAMILY} not found under {FONTS_DIR} - falling back to DejaVu Sans; see register_fonts()'s docstring to fetch it)"
         )
-        return ["DejaVu Sans"] + FONT_FALLBACK_CHAIN
+        return ["DejaVu Sans"]
     for ttf in ttfs:
         fm.fontManager.addfont(str(ttf))
-    return [FONT_FAMILY] + FONT_FALLBACK_CHAIN
+    return [FONT_FAMILY]
+
+
+def setup_style():
+    """Sets matplotlib rcParams for Illustrator-editable PDF output: fonts are
+    embedded as TrueType (Type 42), so text stays editable text rather than
+    Type 3 glyph procedures or outlined paths."""
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.family"] = register_fonts()
+    plt.rcParams["pdf.fonttype"] = 42
+    plt.rcParams["ps.fonttype"] = 42
+
+
+def save_chart(fig, out_stem):
+    """Saves `fig` as `<out_stem>.pdf` (for editing in Illustrator) and
+    `<out_stem>.svg` (for the docs site), with clipping disabled on every
+    artist, so the PDF contains no clip masks (which Illustrator turns into clip
+    groups wrapping every element). Callers must keep their data within the
+    axes limits, since nothing clips it anymore."""
+    for artist in fig.findobj():
+        artist.set_clip_on(False)
+    for suffix in (".pdf", ".svg"):
+        out_path = out_stem.with_suffix(suffix)
+        fig.savefig(out_path, bbox_inches="tight")
+        print(f"\nWrote chart to {out_path}")
 
 
 # Within each library's group, the NeuroMechFly bar sits directly above the
@@ -311,13 +324,15 @@ def draw_body_bars(
     unit,
     small_unit,
     color,
+    left=0.0,
 ):
     """Draws one body's bars (one per library in `lib_names`, at the matching
     `y_positions`) on `ax`, skipping libraries with no value for `key`, and
-    annotates each with its value (see `format_value`) just past its tip --
-    plain "xxx unit", no parens.
+    annotates each with its value (see `format_value`) just past its tip -
+    plain "xxx unit", no parens. Bars start at `left` (the axis' lower limit
+    on a log-x chart, where 0 isn't drawable) and end at their value.
 
-    Every QuickIK bar is drawn at QUICKIK_ALPHA with its value label bold;
+    Every FlexIK bar is drawn at FLEXIK_ALPHA with its value label bold;
     every other library's bar gets OTHER_ALPHA and a plain-weight label.
 
     Returns the widest x-extent actually drawn (unpadded, so the caller
@@ -334,14 +349,15 @@ def draw_body_bars(
     ys = [y for y, _, _ in present]
     values = [v for _, _, v in present]
 
-    bars = ax.barh(ys, values, height=BAR_HEIGHT, color=color, zorder=3)
+    widths = [v - left for v in values]
+    bars = ax.barh(ys, widths, left=left, height=BAR_HEIGHT, color=color, zorder=3)
     for bar, (_, lib, value) in zip(bars, present, strict=True):
-        is_quickik = lib.startswith("quickik-")
-        bar.set_alpha(QUICKIK_ALPHA if is_quickik else OTHER_ALPHA)
-        weight = "bold" if is_quickik else "normal"
+        is_flexik = lib.startswith("flexik-")
+        bar.set_alpha(FLEXIK_ALPHA if is_flexik else OTHER_ALPHA)
+        weight = "bold" if is_flexik else "normal"
         ax.annotate(
             format_value(value, unit, small_unit),
-            (bar.get_width(), bar.get_y() + bar.get_height() / 2),
+            (value, bar.get_y() + bar.get_height() / 2),
             xytext=(4, 0),
             fontsize=TEXT_NUMBER_FONTSIZE,
             fontweight=weight,
@@ -353,13 +369,19 @@ def draw_body_bars(
     return max(values)
 
 
-def plot_chart(results_by_body):
+def plot_chart(results_by_body, log_x=False):
+    """Writes `comparison.{pdf,svg}`, or with `log_x`, `comparison-logx.{pdf,svg}`
+    (log x axis, half-width panels)."""
     try:
+        import matplotlib
+
+        # Only ever saves to a file, so no display is needed.
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from matplotlib.patches import Patch
     except ImportError:
         print(
-            "\n(matplotlib not installed -- skipping chart; the table above is still complete)"
+            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
         )
         return
 
@@ -370,37 +392,33 @@ def plot_chart(results_by_body):
     # first).
     lib_names = [n for n in ORDER if n in nmf_by_name or n in g1_by_name]
     if not lib_names:
-        print("\n(no whole-tree results found -- skipping chart)")
+        print("\n(no whole-tree results found - skipping chart)")
         return
     ordered_libs = list(reversed(lib_names))
     display_names = [DISPLAY_NAMES.get(n, n) for n in ordered_libs]
     group_ys = list(range(len(ordered_libs)))
 
-    plt.rcParams["font.family"] = register_fonts()
-    # SVG output, not PNG: a vector chart is a fraction of the file size and
-    # stays crisp at any zoom. fonttype="none" keeps text as real <text>
-    # elements (referencing the Open Sans family by name) instead of
-    # converting every glyph to its own vector path, which would bloat a
-    # text-heavy chart like this one past the PNG's size -- the docs site
-    # loads Open Sans itself (see zensical.toml) so the family resolves
-    # correctly in the browser.
-    plt.rcParams["svg.fonttype"] = "none"
+    setup_style()
 
-    # Width matches plot_scaling.py's chart (figsize=(8, 4)); height is
-    # taller, one row per metric instead of 2x2.
-    fig, axes = plt.subplots(4, 1, figsize=(8, 17))
+    panel_width = PANEL_WIDTH / 2 if log_x else PANEL_WIDTH
+    fig_width = LEFT_MARGIN + panel_width + RIGHT_MARGIN
+    fig, axes = plt.subplots(4, 1, figsize=(fig_width, 17))
     # Manually tuned for this 4x1 layout: top=0.94 leaves room for the
     # legend (no suptitle); hspace=0.4 keeps panel titles/labels from
-    # overlapping their neighbors; left=0.24 fits the longest library label
-    # ("Pinocchio (Python)") in this figure.
+    # overlapping their neighbors; LEFT_MARGIN fits the longest library label
+    # ("Pinocchio (Python)").
     fig.subplots_adjust(
-        hspace=0.4, wspace=0.35, left=0.24, right=0.97, top=0.94, bottom=0.045
+        hspace=0.4,
+        left=LEFT_MARGIN / fig_width,
+        right=1 - RIGHT_MARGIN / fig_width,
+        top=0.94,
+        bottom=0.045,
     )
 
-    # QuickIK's 3 language variants (6 bars: NeuroMechFly + G1 each) sit last
+    # FlexIK's 3 language variants (6 bars: NeuroMechFly + G1 each) sit last
     # in ordered_libs (ORDER's first 3, after the top-to-bottom reversal),
     # i.e. the topmost groups in every panel.
-    quickik_count = sum(1 for n in ordered_libs if n.startswith("quickik-"))
+    flexik_count = sum(1 for n in ordered_libs if n.startswith("flexik-"))
 
     for metric in METRICS:
         ax = axes[metric["row"]]
@@ -412,6 +430,15 @@ def plot_chart(results_by_body):
             metric["small_unit"],
             metric["scale"],
         )
+
+        values = [
+            r[key] * scale
+            for by_name in (nmf_by_name, g1_by_name)
+            for r in by_name.values()
+            if r.get(key) is not None
+        ]
+        # On a log axis, bars start at the decade below the smallest value.
+        left = 10 ** math.floor(math.log10(min(values))) if log_x and values else 0.0
 
         nmf_ys = [y + BAR_OFFSET for y in group_ys]
         g1_ys = [y - BAR_OFFSET for y in group_ys]
@@ -425,6 +452,7 @@ def plot_chart(results_by_body):
             unit,
             small_unit,
             NEUROMECHFLY_COLOR,
+            left,
         )
         widest_g1 = draw_body_bars(
             ax,
@@ -436,15 +464,16 @@ def plot_chart(results_by_body):
             unit,
             small_unit,
             G1_COLOR,
+            left,
         )
         widest = max(widest_nmf, widest_g1)
         if widest == 0.0:
             ax.set_title(f"{title}\n(no data)")
             continue
 
-        if quickik_count:
+        if flexik_count:
             ax.axhspan(
-                len(ordered_libs) - quickik_count - 0.5,
+                len(ordered_libs) - flexik_count - 0.5,
                 len(ordered_libs) - 1 + 0.5,
                 color=HIGHLIGHT_COLOR,
                 alpha=HIGHLIGHT_ALPHA,
@@ -454,13 +483,17 @@ def plot_chart(results_by_body):
         ax.set_title(title)
         ax.set_xlabel(xlabel)
         ax.set_yticks(group_ys, labels=display_names, va="center")
-        # QuickIK's groups sit last in ordered_libs (see quickik_count
+        # FlexIK's groups sit last in ordered_libs (see flexik_count
         # above); bold their labels the same way their bar values are bold.
-        for label in ax.get_yticklabels()[len(ordered_libs) - quickik_count :]:
+        for label in ax.get_yticklabels()[len(ordered_libs) - flexik_count :]:
             label.set_fontweight("bold")
         ax.set_ylim(-0.5, len(ordered_libs) - 1 + 0.5)
         despine(ax)
-        ax.set_xlim(0, widest * XLIM_PAD)
+        if log_x:
+            ax.set_xscale("log")
+            ax.set_xlim(left, widest * LOG_XLIM_PAD)
+        else:
+            ax.set_xlim(0, widest * XLIM_PAD)
 
     legend_handles = [
         Patch(facecolor=NEUROMECHFLY_COLOR, label=LEGEND_LABELS["neuromechfly"]),
@@ -474,9 +507,8 @@ def plot_chart(results_by_body):
         frameon=False,
         fontsize=11,
     )
-    out_path = RESULTS_DIR / "comparison.svg"
-    fig.savefig(out_path, bbox_inches="tight")
-    print(f"\nWrote chart to {out_path}")
+    out_name = "comparison-logx" if log_x else "comparison"
+    save_chart(fig, RESULTS_DIR / out_name)
 
 
 if __name__ == "__main__":
@@ -487,3 +519,4 @@ if __name__ == "__main__":
         print(f"\n=== {BODY_TITLES.get(body, body)} ===")
         print_table(body_results, excluded_by_body.get(body, []))
     plot_chart(results_by_body)
+    plot_chart(results_by_body, log_x=True)

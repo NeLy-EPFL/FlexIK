@@ -1,6 +1,6 @@
 // Throughput/latency benchmark for RBDL (Rigid Body Dynamics Library),
-// mirroring ../../quickik_rust/src/perf.rs, ../../quickik_cpp/bench_cpp.cpp,
-// and ../kdl/bench_kdl.cpp so all are directly comparable. See ../../quickik_cpp/
+// mirroring ../../flexik_rust/src/perf.rs, ../../flexik_cpp/bench_cpp.cpp,
+// and ../kdl/bench_kdl.cpp so all are directly comparable. See ../../flexik_cpp/
 // for the shared, dependency-free json.hpp / forward_kinematics.hpp copied
 // into this directory.
 //
@@ -8,11 +8,11 @@
 // Modeling notes and a real RBDL limitation:
 //
 // 1. Whole-tree, whole-keypoint-set solve: unlike KDL (which needs an
-//    explicit per-endpoint task-space hack -- zeroing the rotational weight
-//    rows, see ../kdl/bench_kdl.cpp -- to do position-only multi-endpoint
+//    explicit per-endpoint task-space hack - zeroing the rotational weight
+//    rows, see ../kdl/bench_kdl.cpp - to do position-only multi-endpoint
 //    fitting), RBDL's `InverseKinematicsConstraintSet` natively takes an
 //    arbitrary list of point constraints solved jointly in one linear
-//    system, so -- like QuickIK -- this benchmark fits all 30 leg
+//    system, so - like FlexIK - this benchmark fits all 30 leg
 //    keypoints (every coxa/femur/tibia/claw, not just the 6 claws)
 //    simultaneously against the floating thorax root, in a single Model.
 //
@@ -24,7 +24,7 @@
 //    `InverseKinematicsConstraintSet`'s internal Newton step
 //    (src/Kinematics.cc, the `Wn`/`delta_theta` block) sizes its damping
 //    matrix and `Qres += delta_theta` update using `Qres.size()` (== q_size)
-//    while the Jacobian-derived `delta_theta` is sized `qdot_size` -- a
+//    while the Jacobian-derived `delta_theta` is sized `qdot_size` - a
 //    dimension mismatch that segfaults on the very first
 //    `InverseKinematics()` call whenever a `JointTypeFloatingBase` (or bare
 //    `JointTypeSpherical`) joint is in the model. This looks like a genuine
@@ -33,10 +33,10 @@
 //
 //    Workaround (used here, and functionally equivalent to what the KDL
 //    benchmark already does for the same reason): the thorax root is
-//    `JointTypeTranslationXYZ` + `JointTypeEulerZYX` in series -- a
+//    `JointTypeTranslationXYZ` + `JointTypeEulerZYX` in series - a
 //    non-quaternion 6-DOF floating base where q_size == qdot_size
 //    everywhere, which sidesteps the bug entirely. Same reachable pose
-//    space as a true floating base, modulo gimbal lock; not QuickIK's
+//    space as a true floating base, modulo gimbal lock; not FlexIK's
 //    singularity-free quaternion root.
 //
 // 3. Every joint in the JSON body plan is a keypoint. Multi-dof joints are
@@ -44,26 +44,26 @@
 //    ../leg_poc.cpp: the *first* dof in the chain carries the joint's
 //    offset translation, later dofs use a zero-offset frame. A joint's own
 //    keypoint is the local origin (0,0,0) of the *first* body in its chain
-//    -- invariant to that joint's own rotation, matching QuickIK's
+//    - invariant to that joint's own rotation, matching FlexIK's
 //    convention that a joint's own dofs re-orient only its children. Leaf
 //    (0-dof) joints (the claws) are not separate RBDL bodies at all: they
 //    are a body-point offset off their parent's last chain body.
 //
 // 4. Solver algorithm: `InverseKinematicsConstraintSet` is NOT the
 //    transpose/damped-least-squares method the free `InverseKinematics()`
-//    function uses (whose docstring warns accuracy may only reach ~1e-2) --
+//    function uses (whose docstring warns accuracy may only reach ~1e-2) -
 //    reading src/Kinematics.cc shows it instead solves the *joint-space*
 //    Levenberg-Marquardt normal equations `(J^T J + Wn) delta_q = J^T e`,
-//    much closer in spirit to QuickIK's own Gauss-Newton solve. `step_tol`
+//    much closer in spirit to FlexIK's own Gauss-Newton solve. `step_tol`
 //    gates two early-stop checks: `||e||_2 < step_tol` (L2 norm of the
 //    stacked position-residual vector, checked before the step) and
 //    `||delta_theta||_2 < step_tol` (L2 norm of the joint-space update,
-//    checked after) -- both whole-vector L2 norms, unlike QuickIK's
+//    checked after) - both whole-vector L2 norms, unlike FlexIK's
 //    per-component max-abs-value check, but comparable in spirit (both are
 //    "stop once the update step is negligible" criteria).
 //
-//    Tuning: `lambda=1e-6`, `max_steps=10`, `step_tol=1e-3` -- literally
-//    QuickIK's own `n_iterations`/`position_tolerance`/`angle_tolerance`
+//    Tuning: `lambda=1e-6`, `max_steps=10`, `step_tol=1e-3` - literally
+//    FlexIK's own `n_iterations`/`position_tolerance`/`angle_tolerance`
 //    defaults, for a fair comparison. RBDL's own defaults (`max_steps=300,
 //    step_tol=1e-10`) are far tighter than this problem needs: real,
 //    imperfectly-fittable mocap data never gets close enough to trigger
@@ -93,8 +93,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// Damped Levenberg-Marquardt tuning for InverseKinematicsConstraintSet --
-// literally QuickIK's own SolverConfig::default() values (n_iterations,
+// Damped Levenberg-Marquardt tuning for InverseKinematicsConstraintSet -
+// literally FlexIK's own SolverConfig::default() values (n_iterations,
 // position_tolerance/angle_tolerance); see the file header comment and
 // README.md for why.
 constexpr double kLambda = 1e-6;
@@ -103,17 +103,17 @@ constexpr double kStepTol = 1e-3;
 
 // A built RBDL Model for the neuromechfly_ypr_legs body plan, plus the
 // bookkeeping needed to (a) address each non-root joint as an IK target/FK
-// query point and (b) map QuickIK's flat dof_offset numbering to RBDL q
+// query point and (b) map FlexIK's flat dof_offset numbering to RBDL q
 // indices.
 struct RbdlModel {
   rbdl::Model model;
   // keypoint_body[i]/keypoint_point[i]: body id + local point representing
   // joint i's own (pre-own-rotation) world position, for i in
-  // [1, joints.size()) -- index 0 (thorax root) is unused (no keypoint).
+  // [1, joints.size()) - index 0 (thorax root) is unused (no keypoint).
   std::vector<unsigned int> keypoint_body;
   std::vector<rmath::Vector3d> keypoint_point;
   // dof_q_index[d]: the RBDL q (== qdot, see file header note 2) index for
-  // QuickIK's flat dof `d`, in JSON dof order.
+  // FlexIK's flat dof `d`, in JSON dof order.
   std::vector<unsigned int> dof_q_index;
 };
 
@@ -136,7 +136,7 @@ RbdlModel build_model(const BodyPlan &plan) {
   m.keypoint_point[0] = rmath::Vector3d(0., 0., 0.);
 
   // tip_body[i]: the RBDL body id to hook joint i's children onto (its own
-  // final chain body, i.e. after its own dofs -- see file header note 3).
+  // final chain body, i.e. after its own dofs - see file header note 3).
   std::vector<unsigned int> tip_body(plan.joints.size());
   tip_body[0] = thorax_id;
 
@@ -173,8 +173,8 @@ RbdlModel build_model(const BodyPlan &plan) {
   return m;
 }
 
-// Flat, in-quickik-dof-order neutral angles (BodyPlan itself doesn't carry
-// them -- only dof axes -- so read them directly from the JSON here).
+// Flat, in-flexik-dof-order neutral angles (BodyPlan itself doesn't carry
+// them - only dof axes - so read them directly from the JSON here).
 std::vector<double> load_neutral_angles(const std::string &path) {
   Json root = parse_json_file(path);
   std::vector<double> out;
@@ -198,7 +198,7 @@ std::vector<Vec3> to_vec3s(const Json &target_ego) {
 }
 
 // Builds an IK constraint set for one target frame: one point constraint per
-// non-root joint, in joint order (matching target_ego's order 1:1), QuickIK's
+// non-root joint, in joint order (matching target_ego's order 1:1), FlexIK's
 // convention of a `Missing` root observation. `step_tol=0` disables early
 // stopping, forcing every solve to run the full `max_steps`.
 rbdl::InverseKinematicsConstraintSet build_cs(const RbdlModel &m, const std::vector<Vec3> &target_ego,
@@ -215,7 +215,7 @@ rbdl::InverseKinematicsConstraintSet build_cs(const RbdlModel &m, const std::vec
 }
 
 // Mutates an existing constraint set's targets in place (constraint
-// body/point list is unchanged frame to frame) -- avoids rebuilding the
+// body/point list is unchanged frame to frame) - avoids rebuilding the
 // vectors every frame in the sequence benchmarks.
 void set_targets(rbdl::InverseKinematicsConstraintSet &cs, const std::vector<Vec3> &target_ego) {
   for (size_t k = 0; k < target_ego.size(); k++)
@@ -223,7 +223,7 @@ void set_targets(rbdl::InverseKinematicsConstraintSet &cs, const std::vector<Vec
 }
 
 // 3D distance rms/max between a solved q's keypoints and their targets, via
-// CalcBodyToBaseCoordinates -- an independent check of `cs.error_norm`.
+// CalcBodyToBaseCoordinates - an independent check of `cs.error_norm`.
 std::pair<double, double> residual_stats(RbdlModel &m, const rmath::VectorNd &q, const std::vector<Vec3> &target) {
   double sum_sq = 0.0, max_d = 0.0;
   for (size_t k = 0; k < target.size(); k++) {
@@ -241,45 +241,34 @@ double elapsed_us(Clock::time_point t0) {
   return std::chrono::duration<double, std::micro>(Clock::now() - t0).count();
 }
 
-double summarize(const std::string &label, std::vector<double> samples_us) {
+// A latency distribution's summary, in microseconds.
+struct LatencyStats {
+  double mean, median, p95, p99, min, max;
+};
+
+// Prints a latency summary and returns it.
+LatencyStats summarize(const std::string &label, std::vector<double> samples_us) {
   std::sort(samples_us.begin(), samples_us.end());
   size_t n = samples_us.size();
   double mean = std::accumulate(samples_us.begin(), samples_us.end(), 0.0) / n;
   auto pct = [&](double p) { return samples_us[static_cast<size_t>(std::round((n - 1) * p))]; };
+  LatencyStats stats{mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back()};
   std::printf(
       "%-42s n=%-7zu mean=%9.3fus  median=%9.3fus  p95=%9.3fus  p99=%9.3fus  min=%9.3fus  "
       "max=%9.3fus  throughput=%10.1f calls/s\n",
-      label.c_str(), n, mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back(), 1e6 / mean);
-  return mean;
+      label.c_str(), n, mean, stats.median, stats.p95, stats.p99, stats.min, stats.max, 1e6 / mean);
+  return stats;
 }
 
 // -----------------------------------------------------------------------
-// Metric 1: single_frame_latency_us -- fresh neutral-pose solve against the
-// fixed synthetic_frames[0] target every call, no warm start.
-std::vector<double> bench_single_frame_latency(RbdlModel &m, const rmath::VectorNd &q_neutral,
-                                                const std::vector<Vec3> &target, int n_calls, int n_warmup,
-                                                double step_tol = kStepTol) {
-  auto cs = build_cs(m, target, step_tol);
-  rmath::VectorNd q_out;
-  for (int i = 0; i < n_warmup; i++) rbdl::InverseKinematics(m.model, q_neutral, cs, q_out);
-
-  std::vector<double> samples;
-  samples.reserve(n_calls);
-  for (int i = 0; i < n_calls; i++) {
-    auto t0 = Clock::now();
-    rbdl::InverseKinematics(m.model, q_neutral, cs, q_out);
-    samples.push_back(elapsed_us(t0));
-  }
-  return samples;
-}
-
-// -----------------------------------------------------------------------
-// Metric 2: single_thread_throughput_fps -- warm-started sequential solve
-// over the 300-frame native-rate fixture (frame i seeded from frame i-1's
-// solution).
+// Metrics 1 and 2: single_frame_latency_us and single_thread_throughput_fps -
+// warm-started sequential solve over the tiled native-rate fixture (frame i
+// seeded from frame i-1's solution). Times one pass after an untimed warm-up
+// pass, both starting from the neutral pose. Returns one sample per frame.
+// `step_tol=0` disables early stopping.
 std::vector<double> bench_sequence(RbdlModel &m, const rmath::VectorNd &q_neutral,
-                                    const std::vector<std::vector<Vec3>> &frames) {
-  auto cs = build_cs(m, frames[0]);
+                                    const std::vector<std::vector<Vec3>> &frames, double step_tol = kStepTol) {
+  auto cs = build_cs(m, frames[0], step_tol);
 
   rmath::VectorNd q = q_neutral;
   rmath::VectorNd q_out;
@@ -303,19 +292,19 @@ std::vector<double> bench_sequence(RbdlModel &m, const rmath::VectorNd &q_neutra
 }
 
 // -----------------------------------------------------------------------
-// Metric 3: multi_thread_throughput_fps -- a longer tiled sequence split
+// Metric 3: multi_thread_throughput_fps - a longer tiled sequence split
 // into kNThreads contiguous, roughly-equal chunks, each solved on its own
 // std::thread (its own RbdlModel/Model instance, since RBDL's kinematics
 // caches inside Model are not thread-safe to share): warm-started within
 // the chunk, cold (neutral pose) at the chunk's start. Simplified vs.
-// QuickIK's overlap-stitched segmented solve (see README.md's "notes"
-// caveat) -- plain contiguous chunking, since RBDL has no parallel solve
+// FlexIK's overlap-stitched segmented solve (see README.md's "notes"
+// caveat) - plain contiguous chunking, since RBDL has no parallel solve
 // path to mirror.
 constexpr size_t kNThreads = 8;
 constexpr size_t kSegmentLen = 200;  // matches perf.rs's/bench_cpp.cpp's per-segment frame count
 constexpr size_t kTiledLen = kSegmentLen * kNThreads;
 // Frame count for the single-thread sequence-throughput metric, tiled from
-// the 300-frame native-rate fixture -- larger than the multi-thread metric's
+// the 300-frame native-rate fixture - larger than the multi-thread metric's
 // per-worker segment since this one has no worker count to divide by.
 constexpr size_t kSingleThreadNFrames = 1000;
 
@@ -391,12 +380,12 @@ void run_correctness(RbdlModel &m, const rmath::VectorNd &q_neutral, const Json 
   std::printf("residual to target (model units): mean_rms=%.4e  max_rms=%.4e  max=%.4e\n", mean(rms_all),
               *std::max_element(rms_all.begin(), rms_all.end()), *std::max_element(max_all.begin(), max_all.end()));
   std::printf(
-      "(real mocap frames don't perfectly satisfy this exact rigid rotation-axis model -- see "
+      "(real mocap frames don't perfectly satisfy this exact rigid rotation-axis model - see "
       "README.md.)\n\n");
 }
 
-void write_results_json(const std::string &body, double single_frame_latency_us, double single_frame_latency_max_us,
-                         double single_thread_throughput_fps, double multi_thread_throughput_fps) {
+void write_results_json(const std::string &body, const LatencyStats &latency, const LatencyStats &latency_max,
+                         double multi_thread_throughput_fps) {
   std::filesystem::path out_dir = std::filesystem::path(__FILE__).parent_path() / "../../plot/results";
   std::filesystem::create_directories(out_dir);
   std::ofstream out(out_dir / ("rbdl-" + body + ".json"));
@@ -405,29 +394,32 @@ void write_results_json(const std::string &body, double single_frame_latency_us,
       << "  \"body\": \"" << body << "\",\n"
       << "  \"language\": \"cpp\",\n"
       << "  \"formulation\": \"whole-tree\",\n"
-      << "  \"single_frame_latency_us\": " << single_frame_latency_us << ",\n"
-      << "  \"single_frame_latency_max_us\": " << single_frame_latency_max_us << ",\n"
-      << "  \"single_thread_throughput_fps\": " << single_thread_throughput_fps << ",\n"
+      << "  \"single_frame_latency_us\": " << latency.mean << ",\n"
+      << "  \"single_frame_latency_max_us\": " << latency_max.mean << ",\n"
+      << "  \"single_frame_latency_stats_us\": {\"mean\": " << latency.mean << ", \"median\": " << latency.median
+      << ", \"p95\": " << latency.p95 << ", \"p99\": " << latency.p99 << ", \"min\": " << latency.min
+      << ", \"max\": " << latency.max << "},\n"
+      << "  \"single_thread_throughput_fps\": " << 1e6 / latency.mean << ",\n"
       << "  \"multi_thread_throughput_fps\": " << multi_thread_throughput_fps << ",\n"
       << "  \"multi_thread_n_threads\": " << kNThreads << ",\n"
       << "  \"notes\": \"RBDL's InverseKinematicsConstraintSet solves the joint-space damped "
-         "Levenberg-Marquardt normal equations (J^T J + Wn) delta_q = J^T e, closer to QuickIK's own "
+         "Levenberg-Marquardt normal equations (J^T J + Wn) delta_q = J^T e, closer to FlexIK's own "
          "Gauss-Newton than to RBDL's simple transpose/DLS InverseKinematics() free function. Tuning "
-         "(max_steps=10, step_tol=1e-3) is literally QuickIK's own n_iterations/tolerance defaults, "
-         "for a fair comparison -- RBDL's own tighter defaults (max_steps=300, step_tol=1e-10) burn "
+         "(max_steps=10, step_tol=1e-3) is literally FlexIK's own n_iterations/tolerance defaults, "
+         "for a fair comparison - RBDL's own tighter defaults (max_steps=300, step_tol=1e-10) burn "
          "far more iterations on this workload without improving residual accuracy, since real mocap "
          "data never gets close enough to trigger the tighter tolerance. The free-floating thorax "
          "root uses TranslationXYZ + EulerZYX in series, not RBDL's native JointTypeFloatingBase: "
          "that quaternion joint type crashes InverseKinematicsConstraintSet in this RBDL version "
-         "(its Newton step mixes up q_size vs qdot_size once q_size > qdot_size) -- this looks like "
+         "(its Newton step mixes up q_size vs qdot_size once q_size > qdot_size) - this looks like "
          "a genuine upstream bug, not a modeling error. All 30 leg keypoints (not just the 6 claws) "
-         "are fit jointly in one solve, same as QuickIK's whole-tree solve. Accuracy: synthetic "
+         "are fit jointly in one solve, same as FlexIK's whole-tree solve. Accuracy: synthetic "
          "(exact-fit) frames converge to residual rms ~1e-4-1e-5 model units in 4-5 steps; real "
          "native_rate_frames converge to a real, tuning-independent residual floor of rms ~0.076 "
          "model units, since real mocap data doesn't exactly satisfy this rigid rotation-axis model. "
          "multi_thread_throughput_fps uses simple "
          "contiguous chunking (8 independent, internally-warm-started, externally-cold-started "
-         "chunks, each with its own Model instance), not QuickIK's overlap-stitched segmented solve, "
+         "chunks, each with its own Model instance), not FlexIK's overlap-stitched segmented solve, "
          "since RBDL has no parallel solve path to mirror.\"\n"
       << "}\n";
 }
@@ -440,8 +432,8 @@ struct BodyConfig {
 };
 
 constexpr BodyConfig kBodies[] = {
-    {"neuromechfly", "neuromechfly_ypr_legs.json", "fixtures.json"},
-    {"g1", "g1_body_plan.json", "fixtures_g1.json"},
+    {"neuromechfly", "../../examples/assets/neuromechfly/body_plan.json", "fixtures.json"},
+    {"g1", "../../examples/assets/g1/body_plan.json", "fixtures_g1.json"},
 };
 
 }  // namespace
@@ -464,23 +456,16 @@ int main() {
 
     run_correctness(m, q_neutral, fixtures);
 
-    // Same fixture-derived target used by the Rust/Python/C++ benchmarks.
-    auto target = to_vec3s(fixtures["synthetic_frames"][0]["target_ego"]);
-
-    std::printf("-- single-frame time (latency) --\n");
-    double single_frame_latency_us =
-        summarize("InverseKinematics() (cold)", bench_single_frame_latency(m, q_neutral, target, 10000, 500));
+    std::printf("-- single-frame latency and single-thread throughput (native-rate frames, warm-started) --\n");
+    std::vector<std::vector<Vec3>> native_frames = tiled_sequence(fixtures, kSingleThreadNFrames);
+    LatencyStats latency = summarize("InverseKinematics() (warm)", bench_sequence(m, q_neutral, native_frames));
 
     // step_tol=0 disables early stopping, forcing every solve to run the full
-    // max_steps -- the worst case if a frame never converges early.
-    std::printf("\n-- single-frame time (latency), early stop disabled (%u steps) --\n", kMaxSteps);
-    double single_frame_latency_max_us = summarize(
-        "InverseKinematics() (forced max steps)", bench_single_frame_latency(m, q_neutral, target, 10000, 500, 0.0));
-
-    std::printf("\n-- single-thread sequence throughput (native-rate frames, warm-started) --\n");
-    std::vector<std::vector<Vec3>> native_frames = tiled_sequence(fixtures, kSingleThreadNFrames);
-    double single_thread_mean_us =
-        summarize("InverseKinematics() (warm)", bench_sequence(m, q_neutral, native_frames));
+    // max_steps - the worst case if a frame never converges early.
+    std::printf("\n-- single-frame latency (native-rate frames, warm-started), early stop disabled (%u steps) --\n",
+                kMaxSteps);
+    LatencyStats latency_max =
+        summarize("InverseKinematics() (forced max steps)", bench_sequence(m, q_neutral, native_frames, 0.0));
 
     std::printf("\n-- multi-thread sequence throughput (%zu contiguous chunks, %zu threads) --\n", kNThreads,
                 kNThreads);
@@ -491,8 +476,7 @@ int main() {
     std::printf("n_frames=%-6zu elapsed=%9.3fs  throughput=%10.1f frames/s\n", sequence.size(), elapsed_s,
                 multithread_fps);
 
-    write_results_json(body.name, single_frame_latency_us, single_frame_latency_max_us, 1e6 / single_thread_mean_us,
-                        multithread_fps);
+    write_results_json(body.name, latency, latency_max, multithread_fps);
     std::printf("\nWrote ../../plot/results/rbdl-%s.json\n", body.name);
   }
   return 0;

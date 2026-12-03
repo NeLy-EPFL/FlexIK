@@ -1,157 +1,258 @@
+use numpy::{AllowTypeChange, PyArray2, PyArrayLike1};
 use pyo3::prelude::*;
 
 use crate::body_plan::KinematicTree;
-use crate::catch_panic;
-use crate::observation::{
-    KeypointObservation, Mapper, extract_mapper, extract_observations, mapper_to_py,
-};
+use crate::observation::{KeypointObservation, extract};
 use crate::state::State;
+use crate::{matrix_to_py, points_to_py, to_py_err, to_vector};
 
-/// Configuration for the inverse kinematics solver. Does not include the
-/// mapper; see [`Solver`]'s and [`SequenceSolver`](crate::high_level::SequenceSolver)'s
-/// `mapper` argument.
-#[pyclass(module = "quickik", from_py_object)]
-#[derive(Clone, Copy)]
+/// Iteration settings (fixed at construction) plus priors (added with the
+/// `add_*` methods, each at most once). No priors by default.
+///
+/// Copied into each solver on construction. Checked there too: root priors on
+/// a fixed-base tree, and smoothness priors in `SingleFrameSolver` or
+/// `BatchedSolver`, raise `ValueError`.
+#[pyclass(module = "flexik", from_py_object)]
+#[derive(Clone)]
 pub(crate) struct SolverConfig {
-    /// Number of Gauss-Newton steps per `solve` call. Also the cap on early
-    /// termination: see `position_tolerance`/`angle_tolerance`.
-    #[pyo3(get, set)]
-    n_iterations: usize,
-    /// Weight pulling every joint angle toward the neutral pose. Improves
-    /// robustness to missing/noisy keypoints, at the cost of some bias.
-    #[pyo3(get, set)]
-    neutral_weight: f32,
-    /// Stop iterating early once an update step's largest root-position
-    /// component drops below this value, and the largest angle update drops
-    /// below `angle_tolerance`. 0 disables early termination.
-    #[pyo3(get, set)]
-    position_tolerance: f32,
-    /// Angle-space counterpart to `position_tolerance`, in radians.
-    #[pyo3(get, set)]
-    angle_tolerance: f32,
-    /// Levenberg-Marquardt damping added to the normal equations' diagonal,
-    /// for numerical stability only; keep it very small (e.g. 1e-6).
-    #[pyo3(get, set)]
-    damping: f32,
-}
-
-impl SolverConfig {
-    pub(crate) fn as_rust(
-        &self,
-        mapper: Option<Mapper>,
-    ) -> quickik_core::solver::SolverConfig<Mapper> {
-        quickik_core::solver::SolverConfig {
-            n_iterations: self.n_iterations,
-            neutral_weight: self.neutral_weight,
-            position_tolerance: self.position_tolerance,
-            angle_tolerance: self.angle_tolerance,
-            damping: self.damping,
-            mapper,
-        }
-    }
+    pub(crate) inner: flexik_core::solver::SolverConfig,
 }
 
 #[pymethods]
 impl SolverConfig {
-    /// All arguments are optional; see the attributes above for their
-    /// defaults and meaning.
+    /// - `n_iterations`: maximum number of Gauss-Newton steps per frame.
+    /// - `position_tolerance`, `angle_tolerance`: stop early once a step's
+    ///   largest length component (root position and slide DOFs) is at most
+    ///   `position_tolerance` and its largest angle component (root rotation
+    ///   and hinge DOFs) is at most `angle_tolerance` (radians). Set both to 0
+    ///   to always run `n_iterations` steps.
+    /// - `damping`: Levenberg-Marquardt damping, relative to the normal
+    ///   equations' diagonal (floored at 1). Only for numerical stability, so
+    ///   keep it very small.
     #[new]
-    #[pyo3(signature = (n_iterations=10, neutral_weight=1e-3, position_tolerance=1e-3, angle_tolerance=1e-3, damping=1e-6))]
+    #[pyo3(signature = (
+        n_iterations=10, position_tolerance=1e-3, angle_tolerance=1e-3, damping=1e-6,
+    ))]
     fn new(
         n_iterations: usize,
-        neutral_weight: f32,
         position_tolerance: f32,
         angle_tolerance: f32,
         damping: f32,
     ) -> Self {
         SolverConfig {
-            n_iterations,
-            neutral_weight,
-            position_tolerance,
-            angle_tolerance,
-            damping,
+            inner: flexik_core::solver::SolverConfig::new(
+                n_iterations,
+                position_tolerance,
+                angle_tolerance,
+                damping,
+            ),
         }
+    }
+
+    #[getter]
+    fn n_iterations(&self) -> usize {
+        self.inner.n_iterations()
+    }
+
+    #[getter]
+    fn position_tolerance(&self) -> f32 {
+        self.inner.position_tolerance()
+    }
+
+    #[getter]
+    fn angle_tolerance(&self) -> f32 {
+        self.inner.angle_tolerance()
+    }
+
+    #[getter]
+    fn damping(&self) -> f32 {
+        self.inner.damping()
+    }
+
+    /// Pulls each DOF toward its `Dof.neutral` value, with per-DOF weight
+    /// `hinge_weight` or `slide_weight` (by DOF type) times
+    /// `Dof.weight_multiplier`. Improves robustness to missing or noisy
+    /// keypoints, but biases the solution toward the neutral pose.
+    ///
+    /// The two weights are separate since hinge values are angles and slide
+    /// values are lengths. Each is optional, but building a solver fails if
+    /// the tree has a DOF type whose weight is `None`. Pass 0 to leave a DOF
+    /// type unregularized.
+    #[pyo3(signature = (*, hinge_weight=None, slide_weight=None))]
+    fn add_dof_neutral_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> PyResult<()> {
+        self.inner
+            .add_dof_neutral_prior(hinge_weight, slide_weight)
+            .map_err(to_py_err)
+    }
+
+    /// Pulls the root's local `body_up` axis toward the world-frame `world_up`
+    /// (e.g. +z, or a tilted vector on a slope), leaving rotation about the up
+    /// axis free. Both vectors are normalized.
+    fn add_root_upright_prior(
+        &mut self,
+        weight: f32,
+        body_up: PyArrayLike1<'_, f32, AllowTypeChange>,
+        world_up: PyArrayLike1<'_, f32, AllowTypeChange>,
+    ) -> PyResult<()> {
+        let body_up = to_vector::<3>(body_up, "body_up")?.into();
+        let world_up = to_vector::<3>(world_up, "world_up")?.into();
+        let result = self.inner.add_root_upright_prior(weight, body_up, world_up);
+        result.map_err(to_py_err)
+    }
+
+    /// Pulls each DOF toward its value in the previous frame, with per-DOF
+    /// weight `hinge_weight` or `slide_weight` (by DOF type) times
+    /// `Dof.weight_multiplier`. Inactive on a sequence's first frame. The
+    /// weights follow the same rules as in `add_dof_neutral_prior`.
+    #[pyo3(signature = (*, hinge_weight=None, slide_weight=None))]
+    fn add_dof_smoothness_prior(
+        &mut self,
+        hinge_weight: Option<f32>,
+        slide_weight: Option<f32>,
+    ) -> PyResult<()> {
+        self.inner
+            .add_dof_smoothness_prior(hinge_weight, slide_weight)
+            .map_err(to_py_err)
+    }
+
+    /// Pulls the root position and rotation toward the previous frame's, with
+    /// separate weights since their units differ (length vs radians). Inactive
+    /// on a sequence's first frame.
+    fn add_root_smoothness_prior(
+        &mut self,
+        position_weight: f32,
+        rotation_weight: f32,
+    ) -> PyResult<()> {
+        let result = self
+            .inner
+            .add_root_smoothness_prior(position_weight, rotation_weight);
+        result.map_err(to_py_err)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("{:?}", self.inner)
     }
 }
 
-/// The inverse kinematics solver.
-///
-/// `mapper` is a `Camera`, an `XYView`, or `None` (the default, for 3D-only
-/// observations); it's fixed for this `Solver`'s lifetime, mirroring Rust's
-/// `Solver<M>` generic parameter. There's no setter, only the read-only
-/// `mapper` property.
-///
-/// `config` is a live, shared handle: `solver.config` always returns the
-/// same Python `SolverConfig` object, so mutating it (e.g.
-/// `solver.config.n_iterations = 5`) takes effect on the next `solve` call,
-/// mirroring Rust's `pub config` field. Assigning `solver.config = other`
-/// re-points it at `other` (which then also mutates in place, same as any
-/// other Python object reference).
-#[pyclass(module = "quickik")]
-pub(crate) struct Solver {
-    inner: quickik_core::solver::Solver<Mapper>,
-    config: Py<SolverConfig>,
-    mapper: Option<Mapper>,
+/// One frame's converged pose and, optionally, its linearization. Immutable.
+#[pyclass(module = "flexik", frozen)]
+pub(crate) struct SolverResult {
+    inner: flexik_core::solver::SolverResult,
+}
+
+impl From<flexik_core::solver::SolverResult> for SolverResult {
+    fn from(inner: flexik_core::solver::SolverResult) -> Self {
+        SolverResult { inner }
+    }
+}
+
+/// Converts core results to Python ones.
+pub(crate) fn to_py_results(results: Vec<flexik_core::solver::SolverResult>) -> Vec<SolverResult> {
+    results.into_iter().map(SolverResult::from).collect()
 }
 
 #[pymethods]
-impl Solver {
-    /// `config` is copied in (see the `config` property to retune it
-    /// afterward). Raises `ValueError` if `mapper` is not a `Camera`, an
-    /// `XYView`, or `None`.
-    #[new]
-    #[pyo3(signature = (kinematic_tree, config, mapper=None))]
-    fn new(
-        py: Python<'_>,
-        kinematic_tree: KinematicTree,
-        config: SolverConfig,
-        mapper: Option<Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
-        let mapper = extract_mapper(mapper.as_ref())?;
-        Ok(Solver {
-            inner: quickik_core::solver::Solver::new(&kinematic_tree.inner, config.as_rust(mapper)),
-            config: Py::new(py, config)?,
-            mapper,
-        })
-    }
-
-    /// Runs up to `config.n_iterations` Gauss-Newton steps in place on
-    /// `state`, given one `KeypointObservation` per joint (in
-    /// `kinematic_tree.joints` order; use `KeypointObservation.missing()`
-    /// for keypoints not observed this frame). Raises `ValueError` if
-    /// `len(observations) != kinematic_tree.n_joints`.
-    fn solve(
-        &mut self,
-        py: Python<'_>,
-        mut state: PyRefMut<'_, State>,
-        observations: Vec<PyRef<'_, KeypointObservation>>,
-    ) -> PyResult<()> {
-        self.sync_config(py);
-        let observations = extract_observations(observations);
-        let inner = &mut self.inner;
-        catch_panic(move || inner.solve(&mut state.inner, &observations))
-    }
-
-    /// The live config; see the class docstring for mutation semantics.
+impl SolverResult {
+    /// The converged pose (a copy).
     #[getter]
-    fn config(&self, py: Python<'_>) -> Py<SolverConfig> {
-        self.config.clone_ref(py)
-    }
-    #[setter]
-    fn set_config(&mut self, config: Py<SolverConfig>) {
-        self.config = config;
+    fn state(&self) -> State {
+        State {
+            inner: self.inner.state.clone(),
+        }
     }
 
-    /// Fixed at construction (read-only); mutating the returned object has
-    /// no effect on this solver.
+    /// `(n_joints, 3)` world-frame keypoint positions at `state`, in joint
+    /// order. `None` unless the solve had `with_fk=True`.
     #[getter]
-    fn mapper(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        mapper_to_py(py, self.mapper)
+    fn keypoint_pos<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f32>>> {
+        let keypoint_pos = self.inner.keypoint_pos.as_deref();
+        keypoint_pos.map(|positions| points_to_py(py, positions))
+    }
+
+    /// Residual Jacobian `(n_rows, state_dim)`: one row block per observation,
+    /// in the frame's input order, 3 rows for a 3D observation and 2 for a 2D
+    /// one (already mapped through its projection). Weight-0 observations get
+    /// rows too. Evaluated at the returned `state`. `None` unless the solve had
+    /// `with_grad=True`.
+    #[getter]
+    fn jacobian<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f32>>> {
+        let jacobian = self.inner.jacobian.as_ref();
+        jacobian.map(|jacobian| matrix_to_py(py, jacobian))
+    }
+
+    /// Lower-triangular Cholesky factor `L` `(state_dim, state_dim)` of the
+    /// normal-equations matrix (priors and damping included) at the same
+    /// linearization as `jacobian`. `None` unless the solve had
+    /// `with_grad=True` and that matrix was positive-definite. It covers every
+    /// DOF, including those at one of their limits. For implicit
+    /// differentiation, treat those as constants (drop their rows and columns)
+    /// as `flexik.torch` does, since they don't move when the observations
+    /// change slightly.
+    #[getter]
+    fn cholesky_l<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f32>>> {
+        let cholesky = self.inner.cholesky_l.as_ref();
+        cholesky.map(|cholesky| matrix_to_py(py, &cholesky.l()))
+    }
+
+    fn __repr__(&self) -> String {
+        format!("SolverResult(state={:?})", self.inner.state)
     }
 }
 
-impl Solver {
-    fn sync_config(&mut self, py: Python<'_>) {
-        self.inner.config = self.config.borrow(py).as_rust(self.mapper);
+/// Solves one frame at a time, with the caller managing the state.
+#[pyclass(module = "flexik")]
+pub(crate) struct SingleFrameSolver {
+    inner: flexik_core::solver::SingleFrameSolver,
+}
+
+#[pymethods]
+impl SingleFrameSolver {
+    /// Raises `ValueError` if `config` has smoothness priors (there is no
+    /// previous frame) or root priors on a fixed-base tree.
+    #[new]
+    fn new(kinematic_tree: KinematicTree, config: SolverConfig) -> PyResult<Self> {
+        let solver =
+            flexik_core::solver::SingleFrameSolver::new(&kinematic_tree.inner, &config.inner);
+        Ok(SingleFrameSolver {
+            inner: solver.map_err(to_py_err)?,
+        })
+    }
+
+    #[getter]
+    fn kinematic_tree(&self) -> KinematicTree {
+        KinematicTree {
+            inner: self.inner.kinematic_tree().clone(),
+        }
+    }
+
+    /// A copy of the solver's configuration.
+    #[getter]
+    fn config(&self) -> SolverConfig {
+        SolverConfig {
+            inner: self.inner.config().clone(),
+        }
+    }
+
+    /// Refines `state` in place, starting from its current value, and returns
+    /// the result. `with_grad` and `with_fk` request `SolverResult.jacobian`/
+    /// `SolverResult.cholesky_l` and `SolverResult.keypoint_pos`
+    /// respectively; each costs a little extra.
+    #[pyo3(signature = (state, observations, with_grad=false, with_fk=false))]
+    fn solve(
+        &mut self,
+        mut state: PyRefMut<'_, State>,
+        observations: Vec<PyRef<'_, KeypointObservation>>,
+        with_grad: bool,
+        with_fk: bool,
+    ) -> PyResult<SolverResult> {
+        let observations = extract(observations);
+        let result = self
+            .inner
+            .solve(&mut state.inner, &observations, with_grad, with_fk);
+        Ok(result.map_err(to_py_err)?.into())
     }
 }

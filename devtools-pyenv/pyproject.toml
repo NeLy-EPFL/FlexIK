@@ -1,7 +1,7 @@
 [project]
 name = "devtools-pyenv"
 version = "0.1.0"
-description = "Shared dependencies for this repo's Python-side tooling -- linting, benchmark plotting, and building/testing the Python bindings. Not a package; nothing outside this directory imports from it."
+description = "Shared dependencies for this repo's Python-side tooling - linting, benchmark plotting, and building/testing the Python bindings. Not a package; nothing outside this directory imports from it."
 requires-python = ">=3.12"
 dependencies = [
     "maturin>=1.7,<2.0",
@@ -10,17 +10,17 @@ dependencies = [
     "mkdocstrings-python>=1.16",
     "numpy>=2.5.1",
     "pytest>=9.1.1",
-    "quickik",
+    "flexik",
     "ruff>=0.15.22",
     "scipy>=1.18.0",
     "zensical>=0.0.51",
 ]
 
 [tool.uv.sources]
-# Path dependency so `uv sync` keeps quickik installed (it would otherwise be
+# Path dependency so `uv sync` keeps flexik installed (it would otherwise be
 # stripped on every sync, since nothing else here declares it). This only
-# guarantees quickik *stays* installed -- `uv sync` alone won't rebuild it
+# guarantees flexik *stays* installed - `uv sync` alone won't rebuild it
 # after a Rust source change (../python/src, ../src, ../cpp/src): rerun
-# `uv sync --reinstall-package quickik` (or `cd ../python && maturin develop
+# `uv sync --reinstall-package flexik` (or `cd ../python && maturin develop
 # --release` directly) whenever those change.
-quickik = { path = "../python", editable = true }
+flexik = { path = "../python", editable = true }

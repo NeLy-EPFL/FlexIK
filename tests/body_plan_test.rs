@@ -1,180 +1,148 @@
-use quickik::body_plan::{DofType, KinematicTree, N_ROOT_DOFS};
+mod common;
 
-fn valid_body_json() -> &'static str {
-    r#"{
-        "joints": [
-            {
-                "name": "root",
-                "parent": null,
-                "offset_pos": [0.0, 0.0, 0.0],
-                "offset_quat": [1.0, 0.0, 0.0, 0.0],
-                "dofs": []
-            },
-            {
-                "name": "joint1",
-                "parent": "root",
-                "offset_pos": [1.0, 0.0, 0.0],
-                "offset_quat": [1.0, 0.0, 0.0, 0.0],
-                "weight_scaler": 0.5,
-                "dofs": [
-                    {"axis": [0.0, 0.0, 1.0], "type": "hinge", "neutral": 0.0, "limits": null}
-                ]
-            },
-            {
-                "name": "joint2",
-                "parent": "joint1",
-                "offset_pos": [1.0, 0.0, 0.0],
-                "offset_quat": [1.0, 0.0, 0.0, 0.0],
-                "dofs": [
-                    {"axis": [0.0, 0.0, 1.0], "type": "hinge", "neutral": 0.1,
-                     "weight_scaler": 0.25, "limits": [-0.5, 0.5]}
-                ]
-            }
-        ]
-    }"#
+use flexik::body_plan::{Dof, DofType, KinematicTree};
+use nalgebra::Vector3;
+
+use common::{body_plan_path, hinge, joint};
+
+fn limited_hinge(limits: [f32; 2]) -> Dof {
+    Dof::new(DofType::Hinge, Vector3::z(), 0.0, Some(limits), 1.0)
 }
 
 #[test]
-fn parses_joints_parents_and_dof_offsets() {
-    let tree = KinematicTree::from_json_str(valid_body_json());
+fn parses_example_body_plans() {
+    let fly = KinematicTree::from_json_file(body_plan_path("neuromechfly")).unwrap();
+    assert_eq!(
+        (fly.n_joints(), fly.n_dofs(), fly.state_dim()),
+        (31, 42, 48)
+    );
+    let coxa = fly.joint_index("lf_thorax_coxa").unwrap();
+    let tibia = fly.joint_index("lf_trochanterfemur_tibia").unwrap();
+    assert_eq!(fly.joints()[coxa].weight_multiplier, 0.5);
+    assert_eq!(fly.joints()[tibia].weight_multiplier, 1.0);
 
-    assert_eq!(tree.n_joints(), 3);
-    assert_eq!(tree.n_dofs(), 2);
-    assert_eq!(tree.root_idx, 0);
-
-    assert_eq!(tree.joints[0].parent, None);
-    assert_eq!(tree.joints[1].parent, Some(0));
-    assert_eq!(tree.joints[2].parent, Some(1));
-
-    assert_eq!(tree.joints[1].dof_offset, 0);
-    assert_eq!(tree.joints[2].dof_offset, 1);
-    assert_eq!(tree.joints[2].dofs[0].neutral, 0.1);
-    assert_eq!(tree.joints[2].dofs[0].limits, Some([-0.5, 0.5]));
-
-    // weight_scaler: explicit values parse through, and omitted ones default
-    // to 1.0.
-    assert_eq!(tree.joints[0].weight_scaler, 1.0);
-    assert_eq!(tree.joints[1].weight_scaler, 0.5);
-    assert_eq!(tree.joints[2].dofs[0].weight_scaler, 0.25);
-
-    assert_eq!(tree.children_indices(0), &[1]);
-    assert_eq!(tree.children_indices(1), &[2]);
-    assert_eq!(tree.children_indices(2), &[] as &[usize]);
+    let g1 = KinematicTree::from_json_file(body_plan_path("g1")).unwrap();
+    assert_eq!(
+        (g1.n_joints(), g1.n_dofs(), g1.fixed_base()),
+        (33, 29, false)
+    );
 }
 
 #[test]
-#[should_panic(expected = "Duplicate joint name")]
-fn rejects_duplicate_joint_names() {
-    let json = r#"{
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "root", "parent": "root", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0], "dofs": []}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
+fn rejects_invalid_trees() {
+    let z = Vector3::z();
+    let cases = [
+        (
+            "no root",
+            vec![
+                joint("a", Some(1), [0.0; 3], vec![]),
+                joint("b", Some(0), [0.0; 3], vec![]),
+            ],
+        ),
+        (
+            "two roots",
+            vec![
+                joint("a", None, [0.0; 3], vec![]),
+                joint("b", None, [0.0; 3], vec![]),
+            ],
+        ),
+        (
+            "cycle",
+            vec![
+                joint("root", None, [0.0; 3], vec![]),
+                joint("a", Some(2), [0.0; 3], vec![]),
+                joint("b", Some(1), [0.0; 3], vec![]),
+            ],
+        ),
+        (
+            "bad parent",
+            vec![
+                joint("a", None, [0.0; 3], vec![]),
+                joint("b", Some(7), [0.0; 3], vec![]),
+            ],
+        ),
+        (
+            "duplicate name",
+            vec![
+                joint("a", None, [0.0; 3], vec![]),
+                joint("a", Some(0), [0.0; 3], vec![]),
+            ],
+        ),
+        (
+            "zero axis",
+            vec![joint("a", None, [0.0; 3], vec![hinge(z * 0.0)])],
+        ),
+        (
+            "infinite offset_pos",
+            vec![joint("a", None, [f32::INFINITY, 0.0, 0.0], vec![])],
+        ),
+        (
+            "NaN neutral",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![Dof::new(DofType::Hinge, z, f32::NAN, None, 1.0)],
+            )],
+        ),
+        (
+            "inverted limits",
+            vec![joint("a", None, [0.0; 3], vec![limited_hinge([1.0, -1.0])])],
+        ),
+        (
+            "NaN limit",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![limited_hinge([0.0, f32::NAN])],
+            )],
+        ),
+        ("negative joint weight", {
+            let mut a = joint("a", None, [0.0; 3], vec![]);
+            a.weight_multiplier = -1.0;
+            vec![a]
+        }),
+        (
+            "NaN DOF weight",
+            vec![joint(
+                "a",
+                None,
+                [0.0; 3],
+                vec![Dof::new(DofType::Hinge, z, 0.0, None, f32::NAN)],
+            )],
+        ),
+    ];
+    for (name, joints) in cases {
+        assert!(
+            KinematicTree::new(joints, false).is_err(),
+            "{name} was accepted"
+        );
+    }
 }
 
 #[test]
-#[should_panic(expected = "No root joint found")]
-fn rejects_missing_root() {
-    let json = r#"{
-        "joints": [
-            {"name": "a", "parent": "b", "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "b", "parent": "a", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0], "dofs": []}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
+fn rejects_unknown_parent_name_in_json() {
+    let json = r#"{"joints": [
+        {"name": "root", "parent": null, "offset_pos": [0, 0, 0],
+         "offset_quat": [1, 0, 0, 0], "dofs": []},
+        {"name": "a", "parent": "nope", "offset_pos": [0, 0, 0],
+         "offset_quat": [1, 0, 0, 0], "dofs": []}
+    ]}"#;
+    assert!(KinematicTree::from_json_str(json).is_err());
 }
 
 #[test]
-#[should_panic(expected = "Multiple root joints found")]
-fn rejects_multiple_roots() {
-    let json = r#"{
-        "joints": [
-            {"name": "a", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "b", "parent": null, "offset_pos": [1,0,0], "offset_quat": [1,0,0,0], "dofs": []}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
-}
-
-#[test]
-#[should_panic(expected = "Parent joint 'missing' not found")]
-fn rejects_unknown_parent_name() {
-    let json = r#"{
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "a", "parent": "missing", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0], "dofs": []}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
-}
-
-#[test]
-#[should_panic(expected = "Failed to parse body plan JSON")]
-fn rejects_dof_missing_type() {
-    let json = r#"{
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "a", "parent": "root", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0],
-             "dofs": [{"axis": [0,0,1], "neutral": 0.0, "limits": null}]}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
-}
-
-#[test]
-fn parses_slide_dofs() {
-    let json = r#"{
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "a", "parent": "root", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0],
-             "dofs": [{"axis": [0,0,2], "type": "slide", "neutral": 0.5, "limits": [-1.0, 1.0]}]}
-        ]
-    }"#;
-    let tree = KinematicTree::from_json_str(json);
-
-    let dof = &tree.joints[1].dofs[0];
-    assert_eq!(dof.dof_type, DofType::Slide);
-    assert_eq!(dof.neutral, 0.5);
-    assert_eq!(dof.limits, Some([-1.0, 1.0]));
-    // Non-unit axes are normalized once at parse time, same as hinge DOFs.
-    assert!((dof.axis - nalgebra::Vector3::new(0.0, 0.0, 1.0)).norm() < 1e-6);
-}
-
-#[test]
-fn fixed_base_defaults_to_false_and_keeps_all_root_dofs() {
-    let tree = KinematicTree::from_json_str(valid_body_json());
-    assert!(!tree.fixed_base);
-    assert_eq!(tree.n_root_dofs(), N_ROOT_DOFS);
-    assert_eq!(tree.state_dim(), N_ROOT_DOFS + tree.n_dofs());
-}
-
-#[test]
-fn fixed_base_true_excludes_root_dofs_from_state_dim() {
-    let json = r#"{
-        "fixed_base": true,
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0], "dofs": []},
-            {"name": "a", "parent": "root", "offset_pos": [1,0,0], "offset_quat": [1,0,0,0],
-             "dofs": [{"axis": [0,0,1], "type": "hinge", "neutral": 0.0, "limits": null}]}
-        ]
-    }"#;
-    let tree = KinematicTree::from_json_str(json);
-
-    assert!(tree.fixed_base);
-    assert_eq!(tree.n_root_dofs(), 0);
-    assert_eq!(tree.state_dim(), tree.n_dofs());
-}
-
-#[test]
-#[should_panic(expected = "invalid type")]
-fn rejects_explicit_null_weight_scaler() {
-    let json = r#"{
-        "joints": [
-            {"name": "root", "parent": null, "offset_pos": [0,0,0], "offset_quat": [1,0,0,0],
-             "weight_scaler": null, "dofs": []}
-        ]
-    }"#;
-    KinematicTree::from_json_str(json);
+fn rejects_zero_or_nan_offset_quat_in_json() {
+    // Normalizing these would silently give a NaN rotation.
+    for quat in ["[0, 0, 0, 0]", "[1e-9, 0, 0, 0]"] {
+        let json = format!(
+            r#"{{"joints": [{{"name": "root", "parent": null, "offset_pos": [0, 0, 0],
+                "offset_quat": {quat}, "dofs": []}}]}}"#
+        );
+        assert!(
+            KinematicTree::from_json_str(&json).is_err(),
+            "{quat} accepted"
+        );
+    }
 }

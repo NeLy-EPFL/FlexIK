@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Runs every benchmark under benchmark/ (QuickIK's own Rust/Python/C++
+# Runs every benchmark under benchmark/ (FlexIK's own Rust/Python/C++
 # bindings, plus the external KDL/Pinocchio/RBDL comparisons and the
-# quickik_scaling thread-count sweep), then regenerates the comparison and
+# flexik_scaling thread-count sweep), then regenerates the comparison and
 # scaling charts. See ../README.md for what each of these compares.
 #
-# This script only *runs* things -- it doesn't build or install anything.
+# This script only *runs* things - it doesn't build or install anything.
 # Every one-time setup step (building the external libraries, creating the
-# .venv312 venvs, installing quickik into devtools-pyenv, etc.) is a real,
+# .venv312 venvs, installing flexik into devtools-pyenv, etc.) is a real,
 # often slow, first-time cost documented in each subdirectory's own README;
 # baking that into this script would make one missing prerequisite silently
 # trigger a from-source build of RBDL or a fresh venv you didn't ask for.
 # Instead this script checks that everything is already in place and fails
-# loudly, with a pointer to the relevant README, if it isn't -- so a partial
+# loudly, with a pointer to the relevant README, if it isn't - so a partial
 # environment never produces a comparison chart that silently looks complete.
 #
 # Usage:
@@ -45,39 +45,33 @@ check_python_import() {
 echo "== Checking prerequisites =="
 
 check_cmd cargo \
-    "cargo/rustc not on PATH -- install a Rust toolchain (https://rustup.rs)"
+    "cargo/rustc not on PATH - install a Rust toolchain (https://rustup.rs)"
 
-check_path "$REPO_ROOT/cpp/build/quickik_cpp_benchmark" \
-    "cpp/build/quickik_cpp_benchmark missing -- build with:
-      cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j"
+CPP_BENCHMARK="$REPO_ROOT/benchmark/flexik_cpp/build/flexik_cpp_benchmark"
+check_path "$CPP_BENCHMARK" \
+    "$CPP_BENCHMARK missing - build with:
+      cmake -S benchmark/flexik_cpp -B benchmark/flexik_cpp/build -DCMAKE_BUILD_TYPE=Release
+      cmake --build benchmark/flexik_cpp/build -j"
 
 check_path "$DEVTOOLS_VENV/bin/python" \
-    "devtools-pyenv/.venv missing -- run: cd devtools-pyenv && uv sync"
-check_python_import "$DEVTOOLS_VENV/bin/python" quickik \
-    "quickik not installed in devtools-pyenv/.venv -- run:
+    "devtools-pyenv/.venv missing - run: cd devtools-pyenv && uv sync"
+check_python_import "$DEVTOOLS_VENV/bin/python" flexik \
+    "flexik not installed in devtools-pyenv/.venv - run:
       cd python && $DEVTOOLS_VENV/bin/maturin develop --release
-      (see docs/installation.md)"
+      (see docs/getting-started/installation.md)"
 
-check_path "$KDL_DIR/bench_kdl" \
-    "$KDL_DIR/bench_kdl missing -- see benchmark/extern/kdl/README.md's Build section"
-
-check_path "$RBDL_DIR/bench_rbdl" \
-    "$RBDL_DIR/bench_rbdl missing -- see benchmark/extern/rbdl/README.md's Build section"
-check_path "$RBDL_DIR/.venv312/bin/python" \
-    "$RBDL_DIR/.venv312 missing -- see benchmark/extern/rbdl/README.md's
-      'Python bindings' section"
+SETUP_EXTERN="run: benchmark/scripts/setup_extern.sh"
+check_path "$KDL_DIR/bench_kdl" "KDL benchmark not built - $SETUP_EXTERN kdl"
+check_path "$RBDL_DIR/bench_rbdl" "RBDL benchmark not built - $SETUP_EXTERN rbdl"
 check_path "$RBDL_DIR/rbdl-src/build-python/python/rbdl.so" \
-    "RBDL's Python module (rbdl.so) not built -- see benchmark/extern/rbdl/README.md's
-      'Building the wrapper' section"
-
+    "RBDL's Python wrapper not built - $SETUP_EXTERN rbdl"
 check_path "$PINOCCHIO_DIR/.venv312/bin/python" \
-    "$PINOCCHIO_DIR/.venv312 missing -- see benchmark/extern/pinocchio/README.md"
+    "Pinocchio's venv missing - $SETUP_EXTERN pinocchio"
 check_path "$PINOCCHIO_DIR/bench_pinocchio_cpp" \
-    "$PINOCCHIO_DIR/bench_pinocchio_cpp missing -- see benchmark/extern/pinocchio/README.md's
-      'Native C++ benchmark' section"
+    "Pinocchio's C++ benchmark not built - $SETUP_EXTERN pinocchio"
 
 if [ "${#missing[@]}" -gt 0 ]; then
-    echo "Missing prerequisites -- not running anything:" >&2
+    echo "Missing prerequisites - not running anything:" >&2
     for m in "${missing[@]}"; do
         echo "  - $m" >&2
     done
@@ -87,17 +81,17 @@ fi
 echo "All prerequisites present."
 
 echo
-echo "== Running benchmarks (this takes a while -- KDL/RBDL's cold-latency"
-echo "   sweeps alone are ~20000 solves per body) =="
+echo "== Running benchmarks (this takes a while - KDL alone takes about a"
+echo "   minute per body) =="
 
-echo; echo "-- QuickIK (Rust) --"
-cargo run --release -p quickik-benchmark
+echo; echo "-- FlexIK (Rust) --"
+cargo run --release -p flexik-benchmark
 
-echo; echo "-- QuickIK (C++) --"
-"$REPO_ROOT/cpp/build/quickik_cpp_benchmark"
+echo; echo "-- FlexIK (C++) --"
+"$CPP_BENCHMARK"
 
-echo; echo "-- QuickIK (Python) --"
-"$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/quickik_python/bench.py"
+echo; echo "-- FlexIK (Python) --"
+"$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/flexik_python/bench.py"
 
 echo; echo "-- KDL --"
 (cd "$KDL_DIR" && ./bench_kdl)
@@ -112,20 +106,18 @@ echo; echo "-- Pinocchio (Python) --"
 (cd "$PINOCCHIO_DIR" && .venv312/bin/python bench_pinocchio.py)
 
 echo; echo "-- Pinocchio (C++) --"
-CMEEL="$PINOCCHIO_DIR/.venv312/lib/python3.12/site-packages/cmeel.prefix"
-(cd "$PINOCCHIO_DIR" && LD_LIBRARY_PATH="$CMEEL/lib" ./bench_pinocchio_cpp)
+(cd "$PINOCCHIO_DIR" && ./bench_pinocchio_cpp)
 
-echo; echo "-- QuickIK scaling sweep (Rust, thread count) --"
-"$REPO_ROOT/benchmark/quickik_scaling/run_sweep.sh"
+echo; echo "-- FlexIK scaling sweep (Rust, thread count) --"
+"$REPO_ROOT/benchmark/flexik_scaling/run_sweep.sh"
 
 echo; echo "== Aggregating results into charts =="
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_comparison.py"
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_scaling.py"
-# 2D (XYView) vs. 3D, QuickIK's Rust benchmark only -- see plot_2d_comparison.py's
-# own module docstring for why (2D observations are a QuickIK-only feature, and
-# Python/C++ only carry a perf sanity test for it, not a full benchmark). Its
-# input JSONs (quickik-rust-2d-xyview-neuromechfly.json, errors-neuromechfly.json)
-# are already written above by the QuickIK (Rust) run.
+# 2D (orthographic XY view) vs. 3D, FlexIK's Rust benchmark only - see
+# plot_2d_comparison.py's docstring for why. Its input JSONs
+# (flexik-rust-2d-xyview-neuromechfly.json, errors-neuromechfly.json) are
+# written above by the FlexIK (Rust) run.
 "$DEVTOOLS_VENV/bin/python" "$REPO_ROOT/benchmark/plot/plot_2d_comparison.py"
 
 echo; echo "Done. Results under benchmark/plot/results/, charts regenerated."

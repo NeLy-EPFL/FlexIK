@@ -1,491 +1,375 @@
-"""Tests for QuickIK's Python bindings, mirroring cpp/tests/test_main.cpp and
-tests/solver_test.rs / tests/high_level_test.rs. Uses the same "two-joint
-chain" fixture as those (see tests/common/mod.rs): a root, joint1 and joint2
-(each with one Z-axis DOF, joint2 limited to [-0.5, 0.5]), and a trailing
-fixed tip.
+"""Tests for FlexIK's Python bindings. The solver itself is tested in Rust
+(`tests/`); these check what the binding layer adds: argument conversion,
+error translation, and that results round-trip correctly.
 
-Forward kinematics isn't exposed to Python (same as C++), so
-`two_link_positions` below computes the four keypoints' world positions
-directly from the chain's known geometry, in [root, joint1, joint2, tip]
-order, to build observations for a target pose.
+Most tests use a two-joint planar chain: a free root, `joint1` and `joint2`
+(one Z-axis hinge each, `joint2` limited to [-0.5, 0.5]), and a `tip`.
 
-Run with QuickIK's Python extension already built for this interpreter (see
+Run with FlexIK's Python extension built for this interpreter (see
 docs/getting-started/installation.md):
 
     cd python && maturin develop --release
     pytest tests/
 """
 
+import copy
 import math
-import time
 
+import flexik
 import numpy as np
 import pytest
-import quickik
 
 TWO_JOINT_CHAIN_JSON = """
 {
     "joints": [
-        {"name": "root", "parent": null, "offset_pos": [0.0, 0.0, 0.0], "offset_quat": [1.0, 0.0, 0.0, 0.0], "dofs": []},
-        {"name": "joint1", "parent": "root", "offset_pos": [1.0, 0.0, 0.0], "offset_quat": [1.0, 0.0, 0.0, 0.0],
-         "dofs": [{"axis": [0.0, 0.0, 1.0], "type": "hinge", "neutral": 0.0, "limits": null}]},
-        {"name": "joint2", "parent": "joint1", "offset_pos": [1.0, 0.0, 0.0], "offset_quat": [1.0, 0.0, 0.0, 0.0],
-         "dofs": [{"axis": [0.0, 0.0, 1.0], "type": "hinge", "neutral": 0.0, "limits": [-0.5, 0.5]}]},
-        {"name": "tip", "parent": "joint2", "offset_pos": [1.0, 0.0, 0.0], "offset_quat": [1.0, 0.0, 0.0, 0.0], "dofs": []}
+        {"name": "root", "parent": null, "offset_pos": [0, 0, 0], "offset_quat": [1, 0, 0, 0], "dofs": []},
+        {"name": "joint1", "parent": "root", "offset_pos": [1, 0, 0], "offset_quat": [1, 0, 0, 0],
+         "dofs": [{"axis": [0, 0, 1], "type": "hinge", "neutral": 0.0, "limits": null}]},
+        {"name": "joint2", "parent": "joint1", "offset_pos": [1, 0, 0], "offset_quat": [1, 0, 0, 0],
+         "dofs": [{"axis": [0, 0, 1], "type": "hinge", "neutral": 0.0, "limits": [-0.5, 0.5]}]},
+        {"name": "tip", "parent": "joint2", "offset_pos": [1, 0, 0], "offset_quat": [1, 0, 0, 0], "dofs": []}
     ]
 }
-"""
+"""  # noqa: E501
+
+
+def two_joint_chain(fixed_base=False):
+    """The same tree as `TWO_JOINT_CHAIN_JSON`, built from Python objects."""
+    hinge = flexik.Dof(flexik.DofType.HINGE, axis=(0, 0, 1))
+    limited = flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))
+    joints = [
+        flexik.Joint("root"),
+        flexik.Joint("joint1", parent=0, offset_pos=(1, 0, 0), dofs=[hinge]),
+        flexik.Joint("joint2", parent=1, offset_pos=(1, 0, 0), dofs=[limited]),
+        flexik.Joint("tip", parent=2, offset_pos=(1, 0, 0)),
+    ]
+    return flexik.KinematicTree(joints, fixed_base=fixed_base)
 
 
 @pytest.fixture
 def tree():
-    return quickik.KinematicTree.from_json_str(TWO_JOINT_CHAIN_JSON)
+    return flexik.KinematicTree.from_json_str(TWO_JOINT_CHAIN_JSON)
 
 
-def two_link_positions(a1, a2):
-    """Positions of [root, joint1, joint2, tip] when joint1/joint2 are at
-    angles (a1, a2) about the shared Z axis -- see tests/common/mod.rs's doc
-    comment for why joint1's own keypoint never moves with a1."""
+def chain_positions(a1, a2):
+    """`(4, 3)` keypoint positions of the chain with DOF values `(a1, a2)`. A
+    joint's own DOFs only move its descendants, so `joint1` stays put."""
+    return np.array(
+        [
+            (0, 0, 0),
+            (1, 0, 0),
+            (1 + math.cos(a1), math.sin(a1), 0),
+            (1 + math.cos(a1) + math.cos(a1 + a2), math.sin(a1) + math.sin(a1 + a2), 0),
+        ]
+    )
+
+
+def observations_3d(positions):
     return [
-        (0.0, 0.0, 0.0),
-        (1.0, 0.0, 0.0),
-        (1.0 + math.cos(a1), math.sin(a1), 0.0),
-        (1.0 + math.cos(a1) + math.cos(a1 + a2), math.sin(a1) + math.sin(a1 + a2), 0.0),
+        flexik.KeypointObservation.position_3d(j, pos)
+        for j, pos in enumerate(positions)
     ]
 
 
-def observations_for(a1, a2):
-    return [
-        quickik.KeypointObservation.position_3d(list(pos), 1.0)
-        for pos in two_link_positions(a1, a2)
-    ]
+def exact_config():
+    """No priors and no early stopping, so solves converge to an exact fit."""
+    return flexik.SolverConfig(n_iterations=20, position_tolerance=0, angle_tolerance=0)
 
 
-def no_prior_config():
-    return quickik.SolverConfig(neutral_weight=0.0)
+def camera(x_offset=0.0):
+    """A pinhole camera 5 units above the chain, looking down."""
+    rot = np.diag([1.0, -1.0, -1.0])
+    return flexik.PinholeCamera(500, 500, 320, 240, (-x_offset, 0, 5), rot)
 
 
-def test_malformed_json_raises():
+def sine_trajectory(n_frames):
+    """`(n_frames, 4, 3)` positions and the `(n_frames, 2)` DOF values that
+    generate them."""
+    dof_values = np.array(
+        [(0.3 * math.sin(0.15 * t), 0.15 * math.sin(0.15 * t)) for t in range(n_frames)]
+    )
+    return np.array([chain_positions(*values) for values in dof_values]), dof_values
+
+
+# ===== Body plan ==============================================================
+
+
+def test_tree_from_objects_matches_json(tree):
+    built = two_joint_chain()
+    assert built.joint_names == tree.joint_names == ["root", "joint1", "joint2", "tip"]
+    assert (built.n_joints, built.n_dofs, built.state_dim) == (4, 2, 8)
+    assert built.joints[2].dofs[0].limits == pytest.approx((-0.5, 0.5))
+    assert tree.joint_index("joint2") == 2
+    assert tree.joint_dof_start_indices == [0, 0, 1, 2]
+    assert tree.dof_limits.tolist() == [[-np.inf, np.inf], [-0.5, 0.5]]
+    assert tree.joint_weight_multipliers.tolist() == [1, 1, 1, 1]
+
+
+def test_tree_errors_are_translated():
     with pytest.raises(ValueError):
-        quickik.KinematicTree.from_json_str("not valid json")
+        flexik.KinematicTree.from_json_str("not valid json")
+    with pytest.raises(ValueError, match="root"):
+        flexik.KinematicTree([flexik.Joint("a"), flexik.Joint("b")])
+    with pytest.raises(OSError):
+        flexik.KinematicTree.from_json_file("does/not/exist.json")
+    with pytest.raises(KeyError):
+        two_joint_chain().joint_index("nonexistent")
 
 
-def test_recovers_pose_from_3d_observations(tree):
-    state = quickik.State.neutral_pose(tree)
-    solver = quickik.Solver(tree, no_prior_config())
-    solver.solve(state, observations_for(0.4, 0.3))
-
-    assert state.dof_angles[0] == pytest.approx(0.4, abs=1e-3)
-    assert state.dof_angles[1] == pytest.approx(0.3, abs=1e-3)
+def test_fixed_base_tree_has_no_root_dofs():
+    tree = two_joint_chain(fixed_base=True)
+    assert tree.fixed_base
+    assert (tree.n_root_dofs, tree.state_dim) == (0, 2)
 
 
-def test_position2d_observation_on_mapperless_solver_raises(tree):
-    state = quickik.State.neutral_pose(tree)
-    observations = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints)]
-    observations[1] = quickik.KeypointObservation.position_2d([1.0, 0.0], 1.0)
+# ===== State and forward kinematics ===========================================
 
-    solver = quickik.Solver(tree, quickik.SolverConfig())
+
+def test_state_arrays_are_read_only_copies(tree):
+    state = flexik.State.neutral_pose(tree)
+    with pytest.raises(ValueError, match="read-only"):
+        state.dof_values[0] = 1.0
+
+    state.dof_values = [0.4, 0.3]
+    state.root_pos = np.array([1, 2, 3], dtype=np.float64)
+    state.root_quat = (2, 0, 0, 0)  # normalized when set
+    assert state.dof_values == pytest.approx([0.4, 0.3])
+    assert state.root_pos == pytest.approx([1, 2, 3])
+    assert state.root_quat == pytest.approx([1, 0, 0, 0])
+
+    for quat in [(0, 0, 0, 0), (1, 0, 0, np.nan)]:
+        with pytest.raises(ValueError, match="finite and nonzero"):
+            state.root_quat = quat
+        with pytest.raises(ValueError, match="finite and nonzero"):
+            flexik.Joint("root", offset_quat=quat)
+    assert state.root_quat == pytest.approx([1, 0, 0, 0])
+
+    copied = copy.copy(state)
+    copied.dof_values = [0, 0]
+    assert state.dof_values == pytest.approx([0.4, 0.3])
+
+    with pytest.raises(ValueError, match="2 elements"):
+        state.dof_values = [0.0]
+    with pytest.raises(ValueError, match="3 elements"):
+        state.root_pos = (0, 0)
+
+
+def test_forward_kinematics(tree):
+    state = flexik.State.neutral_pose(tree)
+    state.dof_values = [0.4, 0.3]
+    workspace = flexik.ForwardKinematicsWorkspace(tree)
+    flexik.forward_kinematics(workspace, state)
+
+    assert workspace.keypoint_positions == pytest.approx(chain_positions(0.4, 0.3))
+    assert workspace.jacobian().shape == (3 * tree.n_joints, tree.state_dim)
+
+
+# ===== Projections and observations ===========================================
+
+
+def test_projections():
+    ortho = flexik.OrthographicViewXY(scale=2, offset=(10, 20))
+    uv, d_uv_d_pos = ortho.project((1, 2, 3))
+    assert uv == pytest.approx([12, 24])
+    assert d_uv_d_pos == pytest.approx(np.array([[2, 0, 0], [0, 2, 0]]))
+
+    cam = camera()
+    assert isinstance(cam, flexik.Projection)
+    assert (cam.fx, cam.cy) == (500, 240)
+    assert cam.world2cam_rot_mat == pytest.approx(np.diag([1, -1, -1]))
+    assert cam.project((1, 1, 0))[0] == pytest.approx([420, 140])
+
+    with pytest.raises(TypeError):
+        flexik.Projection()
+    with pytest.raises(ValueError, match="world2cam_rot_mat"):
+        flexik.PinholeCamera(500, 500, 320, 240, (0, 0, 5), np.eye(2))
+
+
+def test_observation_properties():
+    cam = camera()
+    observation = flexik.KeypointObservation.position_2d(3, (1, 2), cam, weight=0.5)
+    assert observation.joint_idx == 3
+    assert observation.pos == pytest.approx([1, 2])
+    assert observation.weight == 0.5
+    assert isinstance(observation.projection, flexik.PinholeCamera)
+    assert observation.projection.fx == cam.fx
+
+    observation = flexik.KeypointObservation.position_3d(0, (1, 2, 3))
+    assert observation.projection is None
+    with pytest.raises(ValueError, match="3 elements"):
+        flexik.KeypointObservation.position_3d(0, (1, 2))
+
+
+def test_sequence_from_arrays_checks_shapes():
+    pos_3d, weights_3d = np.zeros((5, 4, 3)), np.ones((5, 4))
+    assert len(flexik.ObservationSequence.from_arrays(pos_3d, weights_3d)) == 5
+    with pytest.raises(ValueError, match="weights_3d"):
+        flexik.ObservationSequence.from_arrays(pos_3d, np.ones((5, 3)))
+    with pytest.raises(ValueError, match="pos_2d"):
+        flexik.ObservationSequence.from_arrays(
+            projections=[camera()],
+            pos_2d=np.zeros((5, 2, 4, 2)),
+            weights_2d=np.ones((5, 2, 4)),
+        )
+    with pytest.raises(ValueError, match="together"):
+        flexik.ObservationSequence.from_arrays(pos_3d)
     with pytest.raises(ValueError):
-        solver.solve(state, observations)
+        flexik.ObservationSequence.from_arrays()
 
 
-def test_solve_rejects_wrong_observation_count(tree):
-    state = quickik.State.neutral_pose(tree)
-    solver = quickik.Solver(tree, quickik.SolverConfig())
-
-    too_few = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints - 1)]
-    with pytest.raises(ValueError):
-        solver.solve(state, too_few)
-
-    too_many = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints + 1)]
-    with pytest.raises(ValueError):
-        solver.solve(state, too_many)
+def test_sequence_from_flat_checks_frame_lengths():
+    observations = observations_3d(chain_positions(0, 0))
+    assert len(flexik.ObservationSequence.from_flat(observations, [1, 3])) == 2
+    with pytest.raises(ValueError, match="frame_lengths"):
+        flexik.ObservationSequence.from_flat(observations, [1, 2])
 
 
-def test_solve_frame_rejects_wrong_observation_count(tree):
-    solver = quickik.SequenceSolver(tree, quickik.SolverConfig())
-    too_few = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints - 1)]
-    with pytest.raises(ValueError):
-        solver.solve_frame(too_few)
+# ===== Solvers ================================================================
 
 
-def test_recovers_pose_from_xyview_observations(tree):
-    positions = two_link_positions(0.35, -0.25)
+def test_single_frame_solver_from_3d(tree):
+    solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
+    result = solver.solve(
+        state, observations_3d(chain_positions(0.4, 0.3)), with_fk=True
+    )
+
+    assert result.state.dof_values == pytest.approx([0.4, 0.3], abs=1e-3)
+    # Solves in place
+    assert state.dof_values == pytest.approx(result.state.dof_values)
+    assert result.keypoint_pos == pytest.approx(chain_positions(0.4, 0.3), abs=1e-3)
+    assert result.jacobian is None and result.cholesky_l is None
+
+
+def test_single_frame_solver_from_two_cameras(tree):
+    """2D observations from two projections mixed in one frame."""
+    positions = chain_positions(0.2, -0.3)
+    cameras = [camera(-1), camera(1)]
     observations = [
-        quickik.KeypointObservation.position_2d([p[0], p[1]], 1.0) for p in positions
+        flexik.KeypointObservation.position_2d(j, cam.project(pos)[0], cam)
+        for cam in cameras
+        for j, pos in enumerate(positions)
     ]
+    solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
+    result = solver.solve(state, observations, with_grad=True)
 
-    state = quickik.State.neutral_pose(tree)
-    solver = quickik.Solver(tree, no_prior_config(), mapper=quickik.XYView())
-    solver.solve(state, observations)
-
-    assert state.dof_angles[0] == pytest.approx(0.35, abs=1e-3)
-    assert state.dof_angles[1] == pytest.approx(-0.25, abs=1e-3)
+    assert result.state.dof_values == pytest.approx([0.2, -0.3], abs=1e-3)
+    assert result.jacobian.shape == (2 * len(observations), tree.state_dim)
+    assert result.cholesky_l.shape == (tree.state_dim, tree.state_dim)
 
 
-def test_recovers_pose_from_camera_observations(tree):
-    positions = two_link_positions(0.2, 0.15)
-    camera = quickik.Camera(
-        fx=500.0,
-        fy=500.0,
-        cx=320.0,
-        cy=240.0,
-        world2cam_pos=[0.0, 0.0, 5.0],
-        world2cam_rot_mat=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+def test_solver_errors_are_translated(tree):
+    config = flexik.SolverConfig()
+    config.add_dof_smoothness_prior(hinge_weight=1.0)
+    with pytest.raises(ValueError, match="smoothness"):
+        flexik.SingleFrameSolver(tree, config)
+    with pytest.raises(ValueError, match="already"):
+        config.add_dof_smoothness_prior(hinge_weight=1.0)
+    with pytest.raises(ValueError, match="non-negative"):
+        flexik.SolverConfig().add_dof_neutral_prior(hinge_weight=-1.0)
+    # `tree` has only hinges, so a slide weight alone is not enough.
+    config = flexik.SolverConfig()
+    config.add_dof_neutral_prior(slide_weight=1.0)
+    with pytest.raises(ValueError, match="hinge weight"):
+        flexik.SingleFrameSolver(tree, config)
+
+    solver = flexik.SingleFrameSolver(tree, flexik.SolverConfig())
+    state = flexik.State.neutral_pose(tree)
+    observation = flexik.KeypointObservation.position_3d(tree.n_joints, (0, 0, 0))
+    with pytest.raises(ValueError, match="joint"):
+        solver.solve(state, [observation])
+
+
+def test_sequential_solver_step_solve_and_solve_parallel_agree(tree):
+    positions, dof_values = sine_trajectory(40)
+    config = flexik.SolverConfig()
+    config.add_dof_smoothness_prior(hinge_weight=1e-3)
+    sequence = flexik.ObservationSequence.from_lists(
+        [observations_3d(frame) for frame in positions]
     )
 
-    observations = []
-    for x, y, z in positions:
-        # Pinhole projection with world2cam_rot_mat = identity: cam == world.
-        cam_z = z + camera.world2cam_pos[2]
-        u = camera.fx * x / cam_z + camera.cx
-        v = camera.fy * y / cam_z + camera.cy
-        observations.append(quickik.KeypointObservation.position_2d([u, v], 1.0))
+    solver = flexik.SequentialSolver(tree, config)
+    solved = np.array([r.state.dof_values for r in solver.solve(sequence)])
+    assert solver.state.dof_values == pytest.approx(solved[-1])
 
-    state = quickik.State.neutral_pose(tree)
-    solver = quickik.Solver(tree, no_prior_config(), mapper=camera)
-    solver.solve(state, observations)
-
-    assert state.dof_angles[0] == pytest.approx(0.2, abs=1e-3)
-    assert state.dof_angles[1] == pytest.approx(0.15, abs=1e-3)
-
-
-def test_xyview_latency_not_much_worse_than_3d(tree):
-    """Sanity check, not a benchmark (see benchmark/ for real numbers):
-    XYView's per-keypoint sparse-accumulation path (solver.rs's Position2D
-    branch) shouldn't be dramatically slower than the Position3D path it
-    mirrors. A generous factor -- this only needs to catch a gross
-    regression (e.g. an accidental per-call allocation creeping back in),
-    not assert precise parity, since single-frame timing on this tiny
-    fixture is dominated by Python/FFI call overhead common to both paths."""
-
-    def mean_solve_seconds(observations, mapper=None):
-        solver = quickik.Solver(tree, quickik.SolverConfig(), mapper)
-        state = quickik.State.neutral_pose(tree)
-        solver.solve(state, observations)  # warm up
-
-        n = 2000
-        t0 = time.perf_counter()
-        for _ in range(n):
-            state = quickik.State.neutral_pose(tree)
-            solver.solve(state, observations)
-        return (time.perf_counter() - t0) / n
-
-    positions = two_link_positions(0.4, 0.3)
-    observations_3d = observations_for(0.4, 0.3)
-    observations_2d = [
-        quickik.KeypointObservation.position_2d([p[0], p[1]], 1.0) for p in positions
+    solver.reset()
+    stepped = [
+        solver.step(observations_3d(frame)).state.dof_values for frame in positions
     ]
-
-    t_3d = mean_solve_seconds(observations_3d)
-    t_2d = mean_solve_seconds(observations_2d, mapper=quickik.XYView())
-
-    assert t_2d < t_3d * 5
-
-
-def test_missing_observations_leave_state_at_neutral_prior(tree):
-    state = quickik.State.neutral_pose(tree)
-    observations = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints)]
-
-    solver = quickik.Solver(tree, quickik.SolverConfig())
-    solver.solve(state, observations)
-
-    for angle in state.dof_angles:
-        assert abs(angle) < 1e-6
-
-
-def test_config_can_be_tuned_between_solve_calls(tree):
-    state = quickik.State.neutral_pose(tree)
-    observations = [quickik.KeypointObservation.missing() for _ in range(tree.n_joints)]
-
-    solver = quickik.Solver(tree, quickik.SolverConfig())
-    solver.solve(state, observations)
-
-    solver.config.n_iterations = 3
-    solver.solve(state, observations)
-
-    assert solver.config.n_iterations == 3
-
-
-def test_solve_respects_joint_limits(tree):
-    state = quickik.State.neutral_pose(tree)
-    # Same unreachable target as tests/solver_test.rs's
-    # solve_respects_joint_limits: joint2 would need ~1.2 rad, past its 0.5 cap.
-    observations = [
-        quickik.KeypointObservation.missing(),
-        quickik.KeypointObservation.position_3d([1.0, 0.0, 0.0], 1.0),
-        quickik.KeypointObservation.position_3d([2.0, 0.0, 0.0], 1.0),
-        quickik.KeypointObservation.position_3d([2.3624, 0.9320, 0.0], 1.0),
-    ]
-
-    solver = quickik.Solver(tree, quickik.SolverConfig())
-    solver.solve(state, observations)
-
-    joint2_angle = state.dof_angles[1]
-    assert -0.5 - 1e-6 <= joint2_angle <= 0.5 + 1e-6
-    assert joint2_angle > 0.45
-
-
-def test_sequence_solver_warm_start_converges_faster(tree):
-    config = no_prior_config()
-    config.n_iterations = 1
-    target = observations_for(0.4, 0.3)
-
-    cold = quickik.SequenceSolver(tree, config)
-    cold.solve_frame(target)
-    cold_error = abs(cold.state.dof_angles[0] - 0.4)
-
-    warm = quickik.SequenceSolver(tree, config)
-    warm.solve_frame(target)
-    warm.solve_frame(target)
-    warm_error = abs(warm.state.dof_angles[0] - 0.4)
-
-    assert warm_error < cold_error
-
-
-def test_solve_sequence_returns_one_state_per_frame(tree):
-    solver = quickik.SequenceSolver(tree, quickik.SolverConfig())
-    angles = [(0.1, 0.05), (0.2, 0.1), (0.3, 0.15)]
-    positions = np.array(
-        [two_link_positions(a1, a2) for a1, a2 in angles], dtype=np.float32
-    )
-    weights = np.ones((len(angles), tree.n_joints), dtype=np.float32)
-
-    states = solver.solve_sequence(positions, weights)
-
-    assert len(states) == 3
-    last = states[2]
-    assert last.dof_angles[0] == pytest.approx(0.3, abs=1e-2)
-    assert last.dof_angles[1] == pytest.approx(0.15, abs=1e-2)
-
-
-def test_solve_sequence_casts_float64_arrays_to_float32(tree):
-    solver = quickik.SequenceSolver(tree, quickik.SolverConfig())
-    angles = [(0.1, 0.05), (0.2, 0.1), (0.3, 0.15)]
-    positions = np.array(
-        [two_link_positions(a1, a2) for a1, a2 in angles], dtype=np.float64
-    )
-    weights = np.ones((len(angles), tree.n_joints), dtype=np.float64)
-
-    states = solver.solve_sequence(positions, weights)
-
-    assert len(states) == 3
-    last = states[2]
-    assert last.dof_angles[0] == pytest.approx(0.3, abs=1e-2)
-    assert last.dof_angles[1] == pytest.approx(0.15, abs=1e-2)
-
-
-def test_solve_sequence_rejects_wrong_keypoint_count(tree):
-    positions = np.zeros((5, tree.n_joints - 1, 3), dtype=np.float32)
-    weights = np.zeros((5, tree.n_joints - 1), dtype=np.float32)
-    with pytest.raises(ValueError, match="keypoints"):
-        quickik.SequenceSolver(tree, quickik.SolverConfig()).solve_sequence(
-            positions, weights
-        )
-
-
-def test_solve_sequence_treats_nan_weight_as_missing(tree):
-    """Regression test: a NaN weight (a common "no confidence" sentinel from
-    upstream pose-estimation pipelines) must be treated as missing, like a
-    zero/negative weight, rather than poisoning the whole frame's solve (which
-    would otherwise leave every DOF frozen at its prior every frame)."""
-    positions, weights, true_angles = sine_trajectory_arrays(tree, n_frames=40)
-    weights[:, 1] = np.nan  # joint1's own keypoint unobserved every frame
-
-    states = quickik.SequenceSolver(tree, quickik.SolverConfig()).solve_sequence(
-        positions, weights
-    )
-
-    # Losing one keypoint's worth of evidence in this whole-body joint solve
-    # shifts the converged fit slightly system-wide (not just for the DOFs
-    # that keypoint constrains), so this uses a looser tolerance than the
-    # fully-observed tests above -- the point is to distinguish "converged
-    # near the true trajectory" from "frozen at exactly zero" (what the NaN
-    # bug caused), not to assert high precision.
-    last, (a1, a2) = states[-1], true_angles[-1]
-    assert last.dof_angles[0] == pytest.approx(a1, abs=5e-2)
-    assert last.dof_angles[1] == pytest.approx(a2, abs=5e-2)
-
-
-def sine_trajectory_2d_xyview_arrays(tree, n_frames):
-    """2D (XYView-projected) counterpart to `sine_trajectory_arrays`: same
-    sine trajectory, but `positions` drops each keypoint's Z coordinate,
-    matching XYView's own (identity, Z-dropping) projection."""
-    true_angles = []
-    positions = np.zeros((n_frames, tree.n_joints, 2), dtype=np.float32)
-    weights = np.ones((n_frames, tree.n_joints), dtype=np.float32)
-    for t in range(n_frames):
-        a = 0.3 * math.sin(t * 0.15)
-        true_angles.append((a, a * 0.5))
-        positions[t] = [(x, y) for x, y, _z in two_link_positions(a, a * 0.5)]
-    return positions, weights, true_angles
-
-
-def test_solve_sequence_xyview_reconstructs_trajectory(tree):
-    positions, weights, true_angles = sine_trajectory_2d_xyview_arrays(
-        tree, n_frames=10
-    )
-
-    solver = quickik.SequenceSolver(tree, no_prior_config(), mapper=quickik.XYView())
-    states = solver.solve_sequence(positions, weights)
-
-    assert len(states) == len(true_angles)
-    last, (a1, a2) = states[-1], true_angles[-1]
-    assert last.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-    assert last.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_solve_sequence_rejects_3d_positions_when_mapper_set(tree):
-    positions = np.zeros((3, tree.n_joints, 3), dtype=np.float32)
-    weights = np.ones((3, tree.n_joints), dtype=np.float32)
-    solver = quickik.SequenceSolver(
-        tree, quickik.SolverConfig(), mapper=quickik.XYView()
-    )
-    with pytest.raises(ValueError, match="2"):
-        solver.solve_sequence(positions, weights)
-
-
-def test_solve_sequence_rejects_2d_positions_without_mapper(tree):
-    positions = np.zeros((3, tree.n_joints, 2), dtype=np.float32)
-    weights = np.ones((3, tree.n_joints), dtype=np.float32)
-    solver = quickik.SequenceSolver(tree, quickik.SolverConfig())
-    with pytest.raises(ValueError, match="3"):
-        solver.solve_sequence(positions, weights)
-
-
-def sine_trajectory_arrays(tree, n_frames):
-    """positions/weights (all keypoints observed, weight 1.0) for a smooth
-    sine trajectory of the two-joint chain, plus the true (a1, a2) angles
-    used to generate it."""
-    true_angles = []
-    positions = np.zeros((n_frames, tree.n_joints, 3), dtype=np.float32)
-    weights = np.ones((n_frames, tree.n_joints), dtype=np.float32)
-    for t in range(n_frames):
-        a = 0.3 * math.sin(t * 0.15)
-        true_angles.append((a, a * 0.5))
-        positions[t] = two_link_positions(a, a * 0.5)
-    return positions, weights, true_angles
-
-
-def test_solve_sequence_segmented_parallel_reconstructs_smooth_trajectory(tree):
-    positions, weights, true_angles = sine_trajectory_arrays(tree, n_frames=40)
-
-    parallel_config = quickik.ParallelSolveConfig(
-        segment_len=10, overlap_len=3, overlap_tolerance=0.05, n_workers=-1
-    )
-    states = quickik.solve_sequence_segmented_parallel(
-        tree, quickik.SolverConfig(), positions, weights, parallel_config
-    )
-
-    assert len(states) == len(true_angles)
-    for state, (a1, a2) in zip(states, true_angles, strict=True):
-        assert state.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-        assert state.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_parallel_solve_config_for_recording_reconstructs_smooth_trajectory(tree):
-    positions, weights, true_angles = sine_trajectory_arrays(tree, n_frames=40)
-
-    parallel_config = quickik.ParallelSolveConfig.for_recording(len(true_angles))
-    states = quickik.solve_sequence_segmented_parallel(
-        tree, quickik.SolverConfig(), positions, weights, parallel_config
-    )
-
-    assert len(states) == len(true_angles)
-    for state, (a1, a2) in zip(states, true_angles, strict=True):
-        assert state.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-        assert state.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_solve_sequence_segmented_parallel_casts_float64_arrays_to_float32(tree):
-    positions, weights, true_angles = sine_trajectory_arrays(tree, n_frames=40)
-    positions = positions.astype(np.float64)
-    weights = weights.astype(np.float64)
-
-    parallel_config = quickik.ParallelSolveConfig(
-        segment_len=10, overlap_len=3, overlap_tolerance=0.05, n_workers=-1
-    )
-    states = quickik.solve_sequence_segmented_parallel(
-        tree, quickik.SolverConfig(), positions, weights, parallel_config
-    )
-
-    assert len(states) == len(true_angles)
-    for state, (a1, a2) in zip(states, true_angles, strict=True):
-        assert state.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-        assert state.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_solve_sequence_segmented_parallel_xyview_reconstructs_trajectory(tree):
-    positions, weights, true_angles = sine_trajectory_2d_xyview_arrays(
-        tree, n_frames=40
-    )
-
-    parallel_config = quickik.ParallelSolveConfig(
-        segment_len=10, overlap_len=3, overlap_tolerance=0.05, n_workers=-1
-    )
-    states = quickik.solve_sequence_segmented_parallel(
-        tree,
-        quickik.SolverConfig(),
-        positions,
-        weights,
-        parallel_config,
-        mapper=quickik.XYView(),
-    )
-
-    assert len(states) == len(true_angles)
-    for state, (a1, a2) in zip(states, true_angles, strict=True):
-        assert state.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-        assert state.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_solve_sequence_segmented_parallel_rejects_wrong_keypoint_count(tree):
-    positions = np.zeros((5, tree.n_joints - 1, 3), dtype=np.float32)
-    weights = np.zeros((5, tree.n_joints - 1), dtype=np.float32)
-    parallel_config = quickik.ParallelSolveConfig(
-        segment_len=5, overlap_len=0, overlap_tolerance=0.05, n_workers=1
-    )
-    with pytest.raises(ValueError, match="keypoints"):
-        quickik.solve_sequence_segmented_parallel(
-            tree, quickik.SolverConfig(), positions, weights, parallel_config
-        )
-
-
-def test_solve_sequence_segmented_parallel_honors_explicit_n_workers(tree):
-    positions, weights, true_angles = sine_trajectory_arrays(tree, n_frames=40)
-
-    # n_workers=1 forces every segment through a single spawned thread,
-    # exercising a different code path than the -1 (all available cores)
-    # used above.
-    parallel_config = quickik.ParallelSolveConfig(
-        segment_len=10, overlap_len=3, overlap_tolerance=0.05, n_workers=1
-    )
-    states = quickik.solve_sequence_segmented_parallel(
-        tree, quickik.SolverConfig(), positions, weights, parallel_config
-    )
-
-    assert len(states) == len(true_angles)
-    for state, (a1, a2) in zip(states, true_angles, strict=True):
-        assert state.dof_angles[0] == pytest.approx(a1, abs=1e-2)
-        assert state.dof_angles[1] == pytest.approx(a2, abs=1e-2)
-
-
-def test_invalid_parallel_solve_config_raises_value_error(tree):
-    positions, weights, _ = sine_trajectory_arrays(tree, n_frames=5)
-
-    # n_workers=0 is documented as invalid.
-    zero_workers = quickik.ParallelSolveConfig(
-        segment_len=5, overlap_len=0, overlap_tolerance=0.05, n_workers=0
+    assert np.array(stepped) == pytest.approx(solved)
+
+    results = solver.solve_parallel(sequence, n_workers=4, n_overlap=0)
+    assert np.array([r.state.dof_values for r in results]) == pytest.approx(
+        dof_values, abs=1e-2
     )
     with pytest.raises(ValueError):
-        quickik.solve_sequence_segmented_parallel(
-            tree, quickik.SolverConfig(), positions, weights, zero_workers
-        )
+        solver.solve_parallel(sequence, n_workers=0)
 
-    # overlap_len must be smaller than segment_len.
-    bad_overlap = quickik.ParallelSolveConfig(
-        segment_len=5, overlap_len=5, overlap_tolerance=0.05, n_workers=1
+
+def test_sequential_solver_initial_state(tree):
+    initial_state = flexik.State.neutral_pose(tree)
+    initial_state.root_pos = (0, 0, 7)
+    solver = flexik.SequentialSolver(tree, flexik.SolverConfig(), initial_state)
+    assert solver.state.root_pos == pytest.approx([0, 0, 7])
+
+
+def test_from_arrays_matches_from_lists_and_skips_nan(tree):
+    """`from_arrays` (with float64 input, cast to float32) gives the same
+    result as `from_lists`, and a NaN weight counts as a missing keypoint."""
+    positions, _ = sine_trajectory(10)
+    weights = np.ones(positions.shape[:2])
+    weights[:, 1] = np.nan
+    positions[:, 1] = np.nan
+    from_arrays = flexik.ObservationSequence.from_arrays(positions, weights)
+    from_lists = flexik.ObservationSequence.from_lists(
+        [
+            [obs for obs in observations_3d(frame) if obs.joint_idx != 1]
+            for frame in positions
+        ]
     )
+
+    config = flexik.SolverConfig()
+    a = flexik.SequentialSolver(tree, config).solve(from_arrays)
+    b = flexik.SequentialSolver(tree, config).solve(from_lists)
+    a, b = (np.array([r.state.dof_values for r in results]) for results in (a, b))
+    assert np.isfinite(a).all()
+    assert a == pytest.approx(b, abs=1e-5)
+
+
+def test_batched_solver_matches_single_frame_solves(tree):
+    positions, dof_values = sine_trajectory(8)
+    batch = flexik.ObservationSequence.from_arrays(positions, np.ones((8, 4)))
+    solver = flexik.BatchedSolver(tree, exact_config(), n_workers=2)
+    result = solver.solve(batch, with_grad=True, with_fk=True)
+
+    assert result.dof_values == pytest.approx(dof_values, abs=1e-3)
+    assert result.root_quat.shape == (8, 4)
+    assert result.keypoint_pos == pytest.approx(positions, abs=1e-3)
+    assert result.jacobian.shape == (8, 3 * tree.n_joints, tree.state_dim)
+    assert result.cholesky_l.shape == (8, tree.state_dim, tree.state_dim)
+    assert result.cholesky_valid.all()
+
+    single_frame_solver = flexik.SingleFrameSolver(tree, exact_config())
+    state = flexik.State.neutral_pose(tree)
+    single = single_frame_solver.solve(
+        state, observations_3d(positions[3]), with_grad=True
+    )
+    assert result.dof_values[3] == pytest.approx(single.state.dof_values)
+    assert result.cholesky_l[3] == pytest.approx(single.cholesky_l)
+
+
+def test_batched_solver_errors(tree):
+    with pytest.raises(ValueError, match="free-floating"):
+        flexik.BatchedSolver(two_joint_chain(fixed_base=True), flexik.SolverConfig())
     with pytest.raises(ValueError):
-        quickik.solve_sequence_segmented_parallel(
-            tree, quickik.SolverConfig(), positions, weights, bad_overlap
-        )
+        flexik.BatchedSolver(tree, flexik.SolverConfig(), n_workers=0)
+
+    # Items with different numbers of observations can be solved, but their
+    # Jacobians can't be stacked.
+    observations = observations_3d(chain_positions(0, 0))
+    batch = flexik.ObservationSequence.from_lists([observations, observations[:2]])
+    solver = flexik.BatchedSolver(tree, flexik.SolverConfig())
+    assert solver.solve(batch).dof_values.shape == (2, 2)
+    with pytest.raises(ValueError, match="stack"):
+        solver.solve(batch, with_grad=True)
