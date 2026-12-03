@@ -60,23 +60,15 @@ check_python_import "$DEVTOOLS_VENV/bin/python" flexik \
       cd python && $DEVTOOLS_VENV/bin/maturin develop --release
       (see docs/getting-started/installation.md)"
 
-check_path "$KDL_DIR/bench_kdl" \
-    "$KDL_DIR/bench_kdl missing - see benchmark/extern/kdl/README.md's Build section"
-
-check_path "$RBDL_DIR/bench_rbdl" \
-    "$RBDL_DIR/bench_rbdl missing - see benchmark/extern/rbdl/README.md's Build section"
-check_path "$RBDL_DIR/.venv312/bin/python" \
-    "$RBDL_DIR/.venv312 missing - see benchmark/extern/rbdl/README.md's
-      'Python bindings' section"
+SETUP_EXTERN="run: benchmark/scripts/setup_extern.sh"
+check_path "$KDL_DIR/bench_kdl" "KDL benchmark not built - $SETUP_EXTERN kdl"
+check_path "$RBDL_DIR/bench_rbdl" "RBDL benchmark not built - $SETUP_EXTERN rbdl"
 check_path "$RBDL_DIR/rbdl-src/build-python/python/rbdl.so" \
-    "RBDL's Python module (rbdl.so) not built - see benchmark/extern/rbdl/README.md's
-      'Building the wrapper' section"
-
+    "RBDL's Python wrapper not built - $SETUP_EXTERN rbdl"
 check_path "$PINOCCHIO_DIR/.venv312/bin/python" \
-    "$PINOCCHIO_DIR/.venv312 missing - see benchmark/extern/pinocchio/README.md"
+    "Pinocchio's venv missing - $SETUP_EXTERN pinocchio"
 check_path "$PINOCCHIO_DIR/bench_pinocchio_cpp" \
-    "$PINOCCHIO_DIR/bench_pinocchio_cpp missing - see benchmark/extern/pinocchio/README.md's
-      'Native C++ benchmark' section"
+    "Pinocchio's C++ benchmark not built - $SETUP_EXTERN pinocchio"
 
 if [ "${#missing[@]}" -gt 0 ]; then
     echo "Missing prerequisites - not running anything:" >&2
@@ -89,8 +81,8 @@ fi
 echo "All prerequisites present."
 
 echo
-echo "== Running benchmarks (this takes a while - KDL/RBDL's cold-latency"
-echo "   sweeps alone are ~20000 solves per body) =="
+echo "== Running benchmarks (this takes a while - KDL alone takes about a"
+echo "   minute per body) =="
 
 echo; echo "-- FlexIK (Rust) --"
 cargo run --release -p flexik-benchmark
@@ -114,8 +106,7 @@ echo; echo "-- Pinocchio (Python) --"
 (cd "$PINOCCHIO_DIR" && .venv312/bin/python bench_pinocchio.py)
 
 echo; echo "-- Pinocchio (C++) --"
-CMEEL="$PINOCCHIO_DIR/.venv312/lib/python3.12/site-packages/cmeel.prefix"
-(cd "$PINOCCHIO_DIR" && LD_LIBRARY_PATH="$CMEEL/lib" ./bench_pinocchio_cpp)
+(cd "$PINOCCHIO_DIR" && ./bench_pinocchio_cpp)
 
 echo; echo "-- FlexIK scaling sweep (Rust, thread count) --"
 "$REPO_ROOT/benchmark/flexik_scaling/run_sweep.sh"

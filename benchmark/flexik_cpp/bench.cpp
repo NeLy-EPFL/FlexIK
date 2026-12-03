@@ -5,21 +5,24 @@
 //   cmake -S benchmark/flexik_cpp -B benchmark/flexik_cpp/build \
 //     -DCMAKE_BUILD_TYPE=Release
 //   cmake --build benchmark/flexik_cpp/build -j
-//   ./benchmark/flexik_cpp/build/flexik_cpp_benchmark
+//   ./benchmark/flexik_cpp/build/flexik_cpp_benchmark [<body>...]
 //
-// Writes ../plot/results/flexik-cpp-<body>.json per body.
+// where each <body> is "neuromechfly" or "g1" (default: both). Writes
+// ../plot/results/flexik-cpp-<body>.json per body.
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,37 +38,44 @@ using Targets = std::vector<flexik::Vec3>;
 // Directory of the benchmark (set by CMakeLists.txt).
 const std::filesystem::path kBenchmarkDir = BENCHMARK_DIR;
 
-// Weight of the DOF neutral prior, matching the Rust and Python benchmarks.
-constexpr float kNeutralWeight = 1e-3f;
 // Frames per worker for the multi-thread throughput metric.
 constexpr size_t kSegmentLen = 200;
 // Worker count for the multi-thread throughput metric: fixed rather than
 // detected, so the number doesn't depend on the machine's core count.
 constexpr size_t kMultithreadNThreads = 8;
-// Frame count for the single-thread throughput metric.
+// Frame count for the single-frame latency and single-thread throughput
+// metrics.
 constexpr size_t kSingleThreadNFrames = 1000;
-constexpr int kNLatencyCalls = 10000;
-constexpr int kNWarmupCalls = 500;
 // Throughput metrics report the median of this many timed runs.
 constexpr int kNThroughputRuns = 5;
 
-// The default config plus a DOF neutral prior of hinge weight
-// `neutral_weight`.
-// `early_stop = false` sets both tolerances to 0, so every solve runs the full
-// `n_iterations`.
+// The default config plus DOF neutral and smoothness priors (hinge weights),
+// each left out if its weight is 0. `early_stop = false` sets both tolerances
+// to 0, so every solve runs the full `n_iterations`.
 std::unique_ptr<flexik::SolverConfig> solver_config(float neutral_weight,
-                                                     bool early_stop) {
+                                                    float smoothness_weight,
+                                                    bool early_stop) {
   auto config = flexik::SolverConfig::create();
   if (!early_stop) {
     config = flexik::SolverConfig::create(config->n_iterations(), 0, 0,
-                                           config->damping());
+                                          config->damping());
   }
-  float dof_neutral_prior_weight_hinge = neutral_weight;
-  // The benchmark bodies have no slide DOFs
-  std::optional<float> dof_neutral_prior_weight_slide = std::nullopt;
-  flexik::unwrap(config->add_dof_neutral_prior(dof_neutral_prior_weight_hinge,
-                                               dof_neutral_prior_weight_slide));
+  // The benchmark bodies have no slide DOFs, so no slide weights.
+  if (neutral_weight > 0) {
+    flexik::unwrap(config->add_dof_neutral_prior(neutral_weight, std::nullopt));
+  }
+  if (smoothness_weight > 0) {
+    flexik::unwrap(
+        config->add_dof_smoothness_prior(smoothness_weight, std::nullopt));
+  }
   return config;
+}
+
+// The config the examples use for a contiguous recording: DOF neutral and
+// smoothness priors, both weighted by the body's prior weight.
+std::unique_ptr<flexik::SolverConfig> sequence_config(float prior_weight,
+                                                      bool early_stop) {
+  return solver_config(prior_weight, prior_weight, early_stop);
 }
 
 Targets to_targets(const Json& points) {
@@ -85,7 +95,7 @@ void add_observations(flexik::KeypointObservationList& observations,
 
 // One frame per target in `frames`, tiled up to `length` frames.
 std::unique_ptr<flexik::ObservationSequence> tiled_sequence(const Json& frames,
-                                                             size_t length) {
+                                                            size_t length) {
   auto observations = flexik::KeypointObservationList::create();
   std::vector<size_t> frame_lengths;
   for (size_t i = 0; i < length; i++) {
@@ -95,6 +105,19 @@ std::unique_ptr<flexik::ObservationSequence> tiled_sequence(const Json& frames,
   }
   return flexik::unwrap(
       flexik::ObservationSequence::from_flat(*observations, frame_lengths));
+}
+
+// Same as `tiled_sequence`, but as one observation list per frame, for
+// `SequentialSolver::step`.
+std::vector<std::unique_ptr<flexik::KeypointObservationList>> tiled_frames(
+    const Json& frames, size_t length) {
+  std::vector<std::unique_ptr<flexik::KeypointObservationList>> lists;
+  for (size_t i = 0; i < length; i++) {
+    lists.push_back(flexik::KeypointObservationList::create());
+    add_observations(*lists.back(),
+                     to_targets(frames[i % frames.size()]["target_ego"]));
+  }
+  return lists;
 }
 
 // Per-frame RMS and max 3D distance between the solved keypoints in `result`
@@ -134,15 +157,15 @@ float angle_error_deg(flexik::diplomat::span<const float> solved,
 // model's forward kinematics, driven by recorded ground-truth joint angles), so
 // the solver should converge to near-zero residual and, without the neutral
 // prior, recover the known angles.
-void run_synthetic_frames(const flexik::KinematicTree& tree,
-                          const Json& frames) {
+void run_synthetic_frames(const flexik::KinematicTree& tree, const Json& frames,
+                          float neutral_weight) {
   std::printf("== Synthetic exact-fit frames (bug hunt), 3D ==\n");
   std::printf("%6s %16s %16s %18s %20s\n", "frame", "kpt rms", "kpt max",
               "angle err deg", "angle err deg (w=0)");
   auto default_solver = flexik::unwrap(flexik::SingleFrameSolver::create(
-      tree, *solver_config(kNeutralWeight, true)));
+      tree, *solver_config(neutral_weight, 0, true)));
   auto zero_reg_solver = flexik::unwrap(
-      flexik::SingleFrameSolver::create(tree, *solver_config(0, true)));
+      flexik::SingleFrameSolver::create(tree, *solver_config(0, 0, true)));
 
   for (size_t i = 0; i < frames.size(); i++) {
     auto frame_targets = to_targets(frames[i]["target_ego"]);
@@ -179,12 +202,14 @@ void run_synthetic_frames(const flexik::KinematicTree& tree,
 
 // Real (noisy) mocap frames, warm-started frame to frame like real usage.
 // Reports flexik's fit residual and, where the fixtures carry flygym.ik's
-// reconstruction, the distance to it.
-void run_real_frames(const flexik::KinematicTree& tree, const Json& frames) {
+// reconstruction, the distance to it. No smoothness prior: these frames are
+// ~91 ms apart, so the previous frame isn't a good guess of the pose.
+void run_real_frames(const flexik::KinematicTree& tree, const Json& frames,
+                     float neutral_weight) {
   std::printf("== Real mocap frames (cross-solver vs. flygym.ik), 3D ==\n");
   auto sequence = tiled_sequence(frames, frames.size());
   auto solver = flexik::unwrap(flexik::SequentialSolver::create(
-      tree, *solver_config(kNeutralWeight, true), nullptr));
+      tree, *solver_config(neutral_weight, 0, true), nullptr));
   auto results = flexik::unwrap(solver->solve(*sequence, false, true));
 
   std::vector<float> fit_rms, fit_max, cross_rms, cross_max;
@@ -237,35 +262,49 @@ double elapsed_s(Clock::time_point start) {
   return std::chrono::duration<double>(Clock::now() - start).count();
 }
 
-// Prints a latency summary and returns the mean in microseconds.
-double summarize(const char* label, std::vector<double> samples_us) {
+// Prints a latency summary and returns every statistic, in microseconds.
+Json summarize(const char* label, std::vector<double> samples_us) {
   std::sort(samples_us.begin(), samples_us.end());
   size_t n = samples_us.size();
   double mean = std::accumulate(samples_us.begin(), samples_us.end(), 0.0) / n;
   auto percentile = [&](double p) {
     return samples_us[static_cast<size_t>(std::round((n - 1) * p))];
   };
+  Json stats = {
+      {"mean", mean},
+      {"median", percentile(0.50)},
+      {"p95", percentile(0.95)},
+      {"p99", percentile(0.99)},
+      {"min", samples_us.front()},
+      {"max", samples_us.back()},
+  };
   std::printf(
       "%-32s n=%-7zu mean=%9.3fus  median=%9.3fus  p95=%9.3fus  p99=%9.3fus  "
       "min=%9.3fus  max=%9.3fus\n",
       label, n, mean, percentile(0.50), percentile(0.95), percentile(0.99),
       samples_us.front(), samples_us.back());
-  return mean;
+  return stats;
 }
 
-// Single-frame latency: a fresh neutral pose solved against a fixed target
-// every call (no warm start). Returns one sample per call, in microseconds.
+// Single-frame latency: one `SequentialSolver::step` call per frame, each
+// warm-started from the previous frame's solution, as in a real-time tracking
+// loop. Times one pass after an untimed warm-up pass, both starting from the
+// neutral pose. Returns one sample per frame, in microseconds.
 std::vector<double> bench_single_frame_latency(
-    const flexik::KinematicTree& tree,
-    const flexik::KeypointObservationList& observations, bool early_stop) {
-  auto solver = flexik::unwrap(flexik::SingleFrameSolver::create(
-      tree, *solver_config(kNeutralWeight, early_stop)));
+    const flexik::KinematicTree& tree, const flexik::SolverConfig& config,
+    const std::vector<std::unique_ptr<flexik::KeypointObservationList>>&
+        frames) {
+  auto solver =
+      flexik::unwrap(flexik::SequentialSolver::create(tree, config, nullptr));
+  for (const auto& observations : frames) {
+    flexik::unwrap(solver->step(*observations, false, false));
+  }
+  flexik::unwrap(solver->reset(nullptr));
   std::vector<double> samples;
-  for (int i = 0; i < kNWarmupCalls + kNLatencyCalls; i++) {
-    auto state = flexik::State::neutral_pose(tree);
+  for (const auto& observations : frames) {
     auto start = Clock::now();
-    auto result = solver->solve(*state, observations, false, false);
-    if (i >= kNWarmupCalls) samples.push_back(elapsed_s(start) * 1e6);
+    auto result = solver->step(*observations, false, false);
+    samples.push_back(elapsed_s(start) * 1e6);
   }
   return samples;
 }
@@ -289,10 +328,10 @@ double median_elapsed_s(F run) {
 // warm-started from the previous one, starting from the neutral pose like a
 // fresh recording. Returns the elapsed time in seconds.
 double bench_single_thread_throughput(
-    const flexik::KinematicTree& tree,
+    const flexik::KinematicTree& tree, const flexik::SolverConfig& config,
     const flexik::ObservationSequence& sequence) {
-  auto solver = flexik::unwrap(flexik::SequentialSolver::create(
-      tree, *solver_config(kNeutralWeight, true), nullptr));
+  auto solver =
+      flexik::unwrap(flexik::SequentialSolver::create(tree, config, nullptr));
   return median_elapsed_s([&] {
     flexik::unwrap(solver->reset(nullptr));
     flexik::unwrap(solver->solve(sequence, false, false));
@@ -302,11 +341,12 @@ double bench_single_thread_throughput(
 // Multi-thread throughput: `SequentialSolver::solve_parallel` with exactly
 // `n_workers` workers and no overlap between chunks. Returns the elapsed time
 // in seconds.
-double bench_multithread_throughput(
-    const flexik::KinematicTree& tree,
-    const flexik::ObservationSequence& sequence, size_t n_workers) {
-  auto solver = flexik::unwrap(flexik::SequentialSolver::create(
-      tree, *solver_config(kNeutralWeight, true), nullptr));
+double bench_multithread_throughput(const flexik::KinematicTree& tree,
+                                    const flexik::SolverConfig& config,
+                                    const flexik::ObservationSequence& sequence,
+                                    size_t n_workers) {
+  auto solver =
+      flexik::unwrap(flexik::SequentialSolver::create(tree, config, nullptr));
   return median_elapsed_s([&] {
     flexik::unwrap(
         solver->solve_parallel(sequence, n_workers, 0, false, false));
@@ -314,27 +354,30 @@ double bench_multithread_throughput(
 }
 
 // Runs every metric and writes ../plot/results/flexik-cpp-<body>.json.
-void run_performance(const std::string& body,
-                     const flexik::KinematicTree& tree, const Json& fixtures) {
+void run_performance(const std::string& body, const flexik::KinematicTree& tree,
+                     const Json& fixtures, float prior_weight) {
   std::printf("== Performance, 3D ==\n");
+  auto config = sequence_config(prior_weight, true);
+  const auto& frames = fixtures["native_rate_frames"];
 
-  // The same target as the Rust and Python benchmarks.
-  auto observations = flexik::KeypointObservationList::create();
-  add_observations(*observations,
-                   to_targets(fixtures["synthetic_frames"][0]["target_ego"]));
-  std::printf("-- single-frame latency, early stopping --\n");
-  double latency_us =
-      summarize("SingleFrameSolver::solve",
-                bench_single_frame_latency(tree, *observations, true));
-  std::printf("-- single-frame latency, no early stopping --\n");
-  double latency_max_us =
-      summarize("SingleFrameSolver::solve",
-                bench_single_frame_latency(tree, *observations, false));
+  std::printf(
+      "-- single-frame latency (native-rate frames, warm-started), early "
+      "stopping --\n");
+  auto latency_frames = tiled_frames(frames, kSingleThreadNFrames);
+  Json latency =
+      summarize("SequentialSolver::step",
+                bench_single_frame_latency(tree, *config, latency_frames));
+  std::printf(
+      "-- single-frame latency (native-rate frames, warm-started), no early "
+      "stopping --\n");
+  Json latency_max = summarize(
+      "SequentialSolver::step",
+      bench_single_frame_latency(tree, *sequence_config(prior_weight, false),
+                                 latency_frames));
 
   std::printf("-- single-thread throughput (native-rate frames) --\n");
-  const auto& frames = fixtures["native_rate_frames"];
   auto sequence = tiled_sequence(frames, kSingleThreadNFrames);
-  double elapsed = bench_single_thread_throughput(tree, *sequence);
+  double elapsed = bench_single_thread_throughput(tree, *config, *sequence);
   double single_thread_fps = kSingleThreadNFrames / elapsed;
   std::printf(
       "SequentialSolver::solve          n_frames=%-6zu median elapsed=%9.3fms  "
@@ -346,7 +389,8 @@ void run_performance(const std::string& body,
       kMultithreadNThreads);
   size_t n_frames = kSegmentLen * kMultithreadNThreads;
   sequence = tiled_sequence(frames, n_frames);
-  elapsed = bench_multithread_throughput(tree, *sequence, kMultithreadNThreads);
+  elapsed = bench_multithread_throughput(tree, *config, *sequence,
+                                         kMultithreadNThreads);
   double multi_thread_fps = n_frames / elapsed;
   std::printf(
       "SequentialSolver::solve_parallel n_frames=%-6zu median elapsed=%9.3fms  "
@@ -358,36 +402,62 @@ void run_performance(const std::string& body,
       {"body", body},
       {"language", "cpp"},
       {"formulation", "whole-tree"},
-      {"single_frame_latency_us", latency_us},
-      {"single_frame_latency_max_us", latency_max_us},
+      {"single_frame_latency_us", latency["mean"]},
+      {"single_frame_latency_max_us", latency_max["mean"]},
+      {"single_frame_latency_stats_us", latency},
       {"single_thread_throughput_fps", single_thread_fps},
       {"multi_thread_throughput_fps", multi_thread_fps},
       {"multi_thread_n_threads", kMultithreadNThreads},
       {"notes", nullptr},
   };
-  auto path =
-      kBenchmarkDir / "plot/results" / ("flexik-cpp-" + body + ".json");
+  auto path = kBenchmarkDir / "plot/results" / ("flexik-cpp-" + body + ".json");
   std::filesystem::create_directories(path.parent_path());
   std::ofstream(path) << results.dump(2) << "\n";
 }
 
+// A benchmarked body: its fixtures file (relative to benchmark/assets/) and
+// the weight of its DOF neutral and smoothness priors, which depends on the
+// units. Same weights as in the examples.
+struct BodyConfig {
+  const char* name;
+  const char* fixtures;
+  float prior_weight;
+};
+
+constexpr std::array<BodyConfig, 2> kBodies = {{
+    {"neuromechfly", "fixtures.json", 1e-3f},
+    {"g1", "fixtures_g1.json", 1e-2f},
+}};
+
 }  // namespace
 
-int main() {
-  // Each body's name, body plan, and fixtures, relative to benchmark/.
-  const std::array<std::array<std::string, 3>, 2> bodies = {{
-      {"neuromechfly", "../examples/assets/neuromechfly/body_plan.json",
-       "assets/fixtures.json"},
-      {"g1", "../examples/assets/g1/body_plan.json", "assets/fixtures_g1.json"},
-  }};
-  for (const auto& [body, body_plan, fixtures_file] : bodies) {
-    std::printf("===== body: %s =====\n\n", body.c_str());
-    auto tree = flexik::unwrap(flexik::KinematicTree::from_json_file(
-        (kBenchmarkDir / body_plan).string()));
-    Json fixtures = Json::parse(std::ifstream(kBenchmarkDir / fixtures_file));
+int main(int argc, char** argv) {
+  // The bodies named on the command line, or all of them if none are.
+  std::vector<BodyConfig> bodies;
+  for (int i = 1; i < argc; i++) {
+    auto it = std::find_if(kBodies.begin(), kBodies.end(), [&](const auto& b) {
+      return std::strcmp(b.name, argv[i]) == 0;
+    });
+    if (it == kBodies.end()) {
+      std::fprintf(stderr, "unknown body \"%s\"\n", argv[i]);
+      return 1;
+    }
+    bodies.push_back(*it);
+  }
+  if (bodies.empty()) bodies.assign(kBodies.begin(), kBodies.end());
 
-    run_synthetic_frames(*tree, fixtures["synthetic_frames"]);
-    run_real_frames(*tree, fixtures["real_frames"]);
-    run_performance(body, *tree, fixtures);
+  for (const auto& body : bodies) {
+    std::printf("===== body: %s =====\n\n", body.name);
+    auto body_plan =
+        kBenchmarkDir / "../examples/assets" / body.name / "body_plan.json";
+    auto tree = flexik::unwrap(
+        flexik::KinematicTree::from_json_file(body_plan.string()));
+    Json fixtures =
+        Json::parse(std::ifstream(kBenchmarkDir / "assets" / body.fixtures));
+
+    run_synthetic_frames(*tree, fixtures["synthetic_frames"],
+                         body.prior_weight);
+    run_real_frames(*tree, fixtures["real_frames"], body.prior_weight);
+    run_performance(body.name, *tree, fixtures, body.prior_weight);
   }
 }

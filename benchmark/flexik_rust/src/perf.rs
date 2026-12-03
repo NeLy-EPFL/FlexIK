@@ -1,21 +1,21 @@
 //! Latency and throughput: single-frame latency (with and without early
 //! stopping), single-thread sequence throughput, and multi-thread sequence
-//! throughput. The weak-scaling sweep lives in `../../flexik_scaling`, reusing
-//! this module's tiling and multi-thread throughput helpers.
+//! throughput, all on the native-rate recording, solved with the examples'
+//! priors. The weak-scaling sweep lives in `../../flexik_scaling`, reusing this
+//! module's tiling and multi-thread throughput helpers.
 
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flexik::body_plan::KinematicTree;
-use flexik::observation::{KeypointObservation, ObservationSequence};
+use flexik::observation::ObservationSequence;
 use flexik::sequential_solver::SequentialSolver;
-use flexik::solver::SingleFrameSolver;
-use flexik::state::State;
+use flexik::solver::SolverConfig;
 
-use crate::fixtures::{Fixtures, NativeRateFrame};
+use crate::fixtures::NativeRateFrame;
 use crate::observations::ObservationMode;
-use crate::{NEUTRAL_WEIGHT, solver_config, write_results_json};
+use crate::{Body, sequence_config, write_results_json};
 
 /// Frames per worker for the multi-thread throughput metric and
 /// `flexik_scaling`'s weak-scaling sweep.
@@ -23,32 +23,56 @@ pub const SEGMENT_LEN: usize = 200;
 /// Worker count for the multi-thread throughput metric: fixed rather than
 /// detected, so the number doesn't depend on the machine's core count.
 const MULTITHREAD_N_THREADS: usize = 8;
-/// Frame count for the single-thread throughput metric.
+/// Frame count for the single-frame latency and single-thread throughput
+/// metrics.
 const SINGLE_THREAD_N_FRAMES: usize = 1000;
-const N_LATENCY_CALLS: usize = 10_000;
-const N_WARMUP_CALLS: usize = 500;
 /// Throughput metrics report the median of this many timed runs.
 const N_THROUGHPUT_RUNS: usize = 5;
 
-fn percentile(sorted: &[Duration], p: f64) -> Duration {
-    sorted[((sorted.len() as f64 - 1.0) * p).round() as usize]
+/// Summary of a latency distribution.
+struct LatencyStats {
+    mean: Duration,
+    median: Duration,
+    p95: Duration,
+    p99: Duration,
+    min: Duration,
+    max: Duration,
 }
 
-/// Prints a latency summary and returns the mean.
-fn summarize(label: &str, mut samples: Vec<Duration>) -> Duration {
-    samples.sort();
-    let n = samples.len();
-    let mean = samples.iter().sum::<Duration>() / n as u32;
-    println!(
-        "{label:<32} n={n:<7} mean={mean:>9.3?}  median={:>9.3?}  p95={:>9.3?}  \
-         p99={:>9.3?}  min={:>9.3?}  max={:>9.3?}",
-        percentile(&samples, 0.50),
-        percentile(&samples, 0.95),
-        percentile(&samples, 0.99),
-        samples[0],
-        samples[n - 1],
-    );
-    mean
+impl LatencyStats {
+    /// Computes the summary and prints it after `label`.
+    fn new(label: &str, mut samples: Vec<Duration>) -> Self {
+        samples.sort();
+        let n = samples.len();
+        let percentile = |p: f64| samples[((n as f64 - 1.0) * p).round() as usize];
+        let stats = Self {
+            mean: samples.iter().sum::<Duration>() / n as u32,
+            median: percentile(0.50),
+            p95: percentile(0.95),
+            p99: percentile(0.99),
+            min: samples[0],
+            max: samples[n - 1],
+        };
+        println!(
+            "{label:<32} n={n:<7} mean={:>9.3?}  median={:>9.3?}  p95={:>9.3?}  \
+             p99={:>9.3?}  min={:>9.3?}  max={:>9.3?}",
+            stats.mean, stats.median, stats.p95, stats.p99, stats.min, stats.max,
+        );
+        stats
+    }
+
+    /// Every statistic, in microseconds.
+    fn to_json(&self) -> serde_json::Value {
+        let us = |d: Duration| d.as_secs_f64() * 1e6;
+        serde_json::json!({
+            "mean": us(self.mean),
+            "median": us(self.median),
+            "p95": us(self.p95),
+            "p99": us(self.p99),
+            "min": us(self.min),
+            "max": us(self.max),
+        })
+    }
 }
 
 /// The native-rate fixture (real, contiguous frame-to-frame motion) tiled up
@@ -62,23 +86,25 @@ pub fn tiled_native_rate_sequence(
     mode.sequence(targets.map(|f| f.target_ego.as_slice()))
 }
 
-/// Single-frame latency: a fresh neutral pose solved against a fixed target
-/// every call (no warm start).
+/// Single-frame latency: one `SequentialSolver::step` call per frame of
+/// `sequence`, each warm-started from the previous frame's solution, as in a
+/// real-time tracking loop. Times one pass after an untimed warm-up pass, both
+/// starting from the neutral pose. Returns one sample per frame.
 fn bench_single_frame_latency(
     tree: &Arc<KinematicTree>,
-    observations: &[KeypointObservation],
-    early_stop: bool,
+    config: &SolverConfig,
+    sequence: &ObservationSequence,
 ) -> flexik::Result<Vec<Duration>> {
-    let config = solver_config(NEUTRAL_WEIGHT, early_stop);
-    let mut solver = SingleFrameSolver::new(tree, &config)?;
-    let mut samples = Vec::with_capacity(N_LATENCY_CALLS);
-    for i in 0..N_WARMUP_CALLS + N_LATENCY_CALLS {
-        let mut state = State::neutral_pose(tree.clone());
+    let mut solver = SequentialSolver::new(tree, config, None)?;
+    for observations in sequence.frames() {
+        black_box(solver.step(observations, false, false)?);
+    }
+    solver.reset(None)?;
+    let mut samples = Vec::with_capacity(sequence.len());
+    for observations in sequence.frames() {
         let start = Instant::now();
-        black_box(solver.solve(&mut state, black_box(observations), false, false)?);
-        if i >= N_WARMUP_CALLS {
-            samples.push(start.elapsed());
-        }
+        black_box(solver.step(black_box(observations), false, false)?);
+        samples.push(start.elapsed());
     }
     Ok(samples)
 }
@@ -102,9 +128,10 @@ fn median_elapsed(mut run: impl FnMut() -> flexik::Result<()>) -> flexik::Result
 /// fresh recording.
 fn bench_single_thread_throughput(
     tree: &Arc<KinematicTree>,
+    config: &SolverConfig,
     sequence: &ObservationSequence,
 ) -> flexik::Result<Duration> {
-    let mut solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
+    let mut solver = SequentialSolver::new(tree, config, None)?;
     median_elapsed(|| {
         solver.reset(None)?;
         black_box(solver.solve(black_box(sequence), false, false)?);
@@ -116,10 +143,11 @@ fn bench_single_thread_throughput(
 /// `n_workers` workers and no overlap between chunks.
 pub fn bench_multithread_throughput(
     tree: &Arc<KinematicTree>,
+    config: &SolverConfig,
     sequence: &ObservationSequence,
     n_workers: usize,
 ) -> flexik::Result<Duration> {
-    let solver = SequentialSolver::new(tree, &solver_config(NEUTRAL_WEIGHT, true), None)?;
+    let solver = SequentialSolver::new(tree, config, None)?;
     median_elapsed(|| {
         let results =
             solver.solve_parallel(black_box(sequence), n_workers as isize, 0, false, false);
@@ -130,31 +158,27 @@ pub fn bench_multithread_throughput(
 
 /// Runs every metric and writes them to `../plot/results/`, named by
 /// [`ObservationMode::results_name`].
-pub fn run(
-    tree: &Arc<KinematicTree>,
-    fixtures: &Fixtures,
-    mode: &ObservationMode,
-    body: &str,
-) -> flexik::Result<()> {
+pub fn run(body: &Body, mode: &ObservationMode) -> flexik::Result<()> {
     println!("== Performance, {} ==", mode.label());
+    let tree = &body.tree;
+    let config = sequence_config(body, mode, true);
+    let frames = &body.fixtures.native_rate_frames;
+    let sequence = tiled_native_rate_sequence(frames, SINGLE_THREAD_N_FRAMES, mode);
 
-    // The same target as the Python and C++ benchmarks.
-    let observations = mode.observations(&fixtures.synthetic_frames[0].target_ego);
-    println!("-- single-frame latency, early stopping --");
-    let latency = summarize(
-        "SingleFrameSolver::solve",
-        bench_single_frame_latency(tree, &observations, true)?,
+    println!("-- single-frame latency (native-rate frames, warm-started), early stopping --");
+    let latency = LatencyStats::new(
+        "SequentialSolver::step",
+        bench_single_frame_latency(tree, &config, &sequence)?,
     );
-    println!("-- single-frame latency, no early stopping --");
-    let latency_max = summarize(
-        "SingleFrameSolver::solve",
-        bench_single_frame_latency(tree, &observations, false)?,
+    println!("-- single-frame latency (native-rate frames, warm-started), no early stopping --");
+    let no_early_stop_config = sequence_config(body, mode, false);
+    let latency_max = LatencyStats::new(
+        "SequentialSolver::step",
+        bench_single_frame_latency(tree, &no_early_stop_config, &sequence)?,
     );
 
     println!("-- single-thread throughput (native-rate frames) --");
-    let frames = &fixtures.native_rate_frames;
-    let sequence = tiled_native_rate_sequence(frames, SINGLE_THREAD_N_FRAMES, mode);
-    let elapsed = bench_single_thread_throughput(tree, &sequence)?;
+    let elapsed = bench_single_thread_throughput(tree, &config, &sequence)?;
     let single_thread_fps = sequence.len() as f64 / elapsed.as_secs_f64();
     println!(
         "SequentialSolver::solve          n_frames={:<6} median elapsed={elapsed:>9.3?}  \
@@ -165,7 +189,7 @@ pub fn run(
     println!("-- multi-thread throughput (native-rate frames, {MULTITHREAD_N_THREADS} threads) --");
     let n_frames = SEGMENT_LEN * MULTITHREAD_N_THREADS;
     let sequence = tiled_native_rate_sequence(frames, n_frames, mode);
-    let elapsed = bench_multithread_throughput(tree, &sequence, MULTITHREAD_N_THREADS)?;
+    let elapsed = bench_multithread_throughput(tree, &config, &sequence, MULTITHREAD_N_THREADS)?;
     let multi_thread_fps = n_frames as f64 / elapsed.as_secs_f64();
     println!(
         "SequentialSolver::solve_parallel n_frames={n_frames:<6} median elapsed={elapsed:>9.3?}  \
@@ -174,11 +198,12 @@ pub fn run(
 
     let mut results = serde_json::json!({
         "name": "flexik-rust",
-        "body": body,
+        "body": body.name,
         "language": "rust",
         "formulation": "whole-tree",
-        "single_frame_latency_us": latency.as_secs_f64() * 1e6,
-        "single_frame_latency_max_us": latency_max.as_secs_f64() * 1e6,
+        "single_frame_latency_us": latency.mean.as_secs_f64() * 1e6,
+        "single_frame_latency_max_us": latency_max.mean.as_secs_f64() * 1e6,
+        "single_frame_latency_stats_us": latency.to_json(),
         "single_thread_throughput_fps": single_thread_fps,
         "multi_thread_throughput_fps": multi_thread_fps,
         "multi_thread_n_threads": MULTITHREAD_N_THREADS,
@@ -188,6 +213,6 @@ pub fn run(
     if let ObservationMode::OrthographicXY(_) = mode {
         results["observation"] = "xyview".into();
     }
-    write_results_json(&mode.results_name(body), &results);
+    write_results_json(&mode.results_name(body.name.as_str()), &results);
     Ok(())
 }

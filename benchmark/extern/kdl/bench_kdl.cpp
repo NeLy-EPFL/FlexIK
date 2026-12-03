@@ -86,19 +86,10 @@ using KDL::diff;
 
 constexpr size_t kFloatingBaseDofs = 6;
 constexpr unsigned int kMaxIter = 100;
-// Lower than FlexIK/RBDL/Pinocchio's shared 10000, since KDL's own per-call
-// latency is 1-2 orders of magnitude higher, making its single-frame-latency
-// sweeps alone take much longer at that count. Not directly comparable
-// sample-count-wise to the other libraries' numbers, but 1000 still gives a
-// stable mean/median/p95 (50 samples in the p95 tail), just a noisier p99
-// (10 samples in the tail vs 100).
-constexpr size_t kLatencyNCalls = 1000;
-// Frame count for the single-thread sequence-throughput metric, tiled from
-// the 300-frame native-rate fixture. Lower than the other libraries' 1000
-// for the same per-call-latency reason as kLatencyNCalls above - a
-// throughput metric already averages over many frames, so it needs fewer of
-// them than an isolated per-call latency measurement to be stable.
-constexpr size_t kSingleThreadNFrames = 100;
+// Frame count for the single-frame latency and single-thread throughput
+// metrics, tiled from the 300-frame native-rate fixture. Same as the other
+// libraries.
+constexpr size_t kSingleThreadNFrames = 1000;
 // Matches FlexIK's own default `position_tolerance`/`angle_tolerance` (see
 // ../../src/solver.rs's `SolverConfig::default()`) - see file header note 4
 // for why this gates our own step-size check, not `TreeIkSolverPos_NR_JL`'s
@@ -276,57 +267,47 @@ double elapsed_us(Clock::time_point t0) {
   return std::chrono::duration<double, std::micro>(Clock::now() - t0).count();
 }
 
-double summarize(const std::string &label, std::vector<double> samples_us) {
+// A latency distribution's summary, in microseconds.
+struct LatencyStats {
+  double mean, median, p95, p99, min, max;
+};
+
+// Prints a latency summary and returns it.
+LatencyStats summarize(const std::string &label, std::vector<double> samples_us) {
   std::sort(samples_us.begin(), samples_us.end());
   size_t n = samples_us.size();
   double mean = std::accumulate(samples_us.begin(), samples_us.end(), 0.0) / n;
   auto pct = [&](double p) { return samples_us[static_cast<size_t>(std::round((n - 1) * p))]; };
+  LatencyStats stats{mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back()};
   std::printf(
       "%-42s n=%-7zu mean=%9.3fus  median=%9.3fus  p95=%9.3fus  p99=%9.3fus  min=%9.3fus  "
       "max=%9.3fus  throughput=%10.1f calls/s\n",
-      label.c_str(), n, mean, pct(0.50), pct(0.95), pct(0.99), samples_us.front(), samples_us.back(), 1e6 / mean);
-  return mean;
+      label.c_str(), n, mean, stats.median, stats.p95, stats.p99, stats.min, stats.max, 1e6 / mean);
+  return stats;
 }
 
 // -----------------------------------------------------------------------
-// Metric 1: single_frame_latency_us - fresh neutral-pose solve against the
-// fixed synthetic_frames[0] target every call, no warm start.
-std::vector<double> bench_single_frame_latency(SolverBundle &sb, const JntArray &q_neutral, const Frames &target,
-                                                int n_calls, int n_warmup, unsigned int max_iter = kMaxIter,
-                                                double step_tol = kStepTol) {
-  for (int i = 0; i < n_warmup; i++) solve(sb, q_neutral, target, max_iter, step_tol);
-
-  std::vector<double> samples;
-  samples.reserve(n_calls);
-  for (int i = 0; i < n_calls; i++) {
-    auto t0 = Clock::now();
-    solve(sb, q_neutral, target, max_iter, step_tol);
-    samples.push_back(elapsed_us(t0));
-  }
-  return samples;
-}
-
-// -----------------------------------------------------------------------
-// Metric 2: single_thread_throughput_fps - warm-started sequential solve
-// over the 300-frame native-rate fixture (frame i seeded from frame i-1's
-// solution).
-std::vector<double> bench_sequence(SolverBundle &sb, const JntArray &q_neutral, const std::vector<Frames> &frames) {
-  // max_iter=10 (not this file's own kMaxIter=100) to match flexik's/RBDL's
-  // hard iteration cap for the equivalent metric - see run_body's own
-  // single_frame_latency calls and README.md's methodology note. Without
-  // this, KDL's warm-started throughput solves can silently run up to 10x
-  // more iterations per frame than the other two libraries' for the same
-  // metric, biasing the comparison.
-  constexpr unsigned int kThroughputMaxIter = 10;
+// Metrics 1 and 2: single_frame_latency_us and single_thread_throughput_fps -
+// warm-started sequential solve over the tiled native-rate fixture (frame i
+// seeded from frame i-1's solution). Times one pass after an untimed warm-up
+// pass, both starting from the neutral pose. Returns one sample per frame.
+// `step_tol=0` disables early stopping.
+std::vector<double> bench_sequence(SolverBundle &sb, const JntArray &q_neutral, const std::vector<Frames> &frames,
+                                    double step_tol = kStepTol) {
+  // max_iter=10 (not this file's own kMaxIter=100) to match FlexIK's, RBDL's
+  // and Pinocchio's hard iteration cap. Without this, KDL's solves can
+  // silently run up to 10x more iterations per frame than the other
+  // libraries', biasing the comparison.
+  constexpr unsigned int kSequenceMaxIter = 10;
   JntArray q(q_neutral);
-  for (auto &target : frames) q = solve(sb, q, target, kThroughputMaxIter);  // untimed warmup pass
+  for (auto &target : frames) q = solve(sb, q, target, kSequenceMaxIter, step_tol);  // untimed warmup pass
 
   q = q_neutral;
   std::vector<double> samples;
   samples.reserve(frames.size());
   for (auto &target : frames) {
     auto t0 = Clock::now();
-    q = solve(sb, q, target, kThroughputMaxIter);
+    q = solve(sb, q, target, kSequenceMaxIter, step_tol);
     samples.push_back(elapsed_us(t0));
   }
   return samples;
@@ -368,7 +349,7 @@ double run_multithread_once(const BodyPlan &plan, const std::vector<double> &neu
     threads.emplace_back([&plan, &neutral_angles, &sequence, start, end] {
       SolverBundle sb(plan);
       JntArray q = sb.neutral(neutral_angles);
-      // max_iter=10: see bench_sequence's own comment on kThroughputMaxIter.
+      // max_iter=10: see bench_sequence's own comment on kSequenceMaxIter.
       for (size_t i = start; i < end; i++) q = solve(sb, q, sequence[i], 10);
     });
     start = end;
@@ -377,8 +358,8 @@ double run_multithread_once(const BodyPlan &plan, const std::vector<double> &neu
   return elapsed_us(t0) / 1e6;  // seconds
 }
 
-void write_results_json(const std::string &body, double single_frame_latency_us, double single_frame_latency_max_us,
-                         double single_thread_throughput_fps, double multi_thread_throughput_fps) {
+void write_results_json(const std::string &body, const LatencyStats &latency, const LatencyStats &latency_max,
+                         double multi_thread_throughput_fps) {
   std::filesystem::path out_dir = std::filesystem::path(__FILE__).parent_path() / "../../plot/results";
   std::filesystem::create_directories(out_dir);
   std::ofstream out(out_dir / ("kdl-" + body + ".json"));
@@ -404,20 +385,22 @@ void write_results_json(const std::string &body, double single_frame_latency_us,
       "uses simple contiguous chunking (8 independent, "
       "internally-warm-started, externally-cold-started chunks), not "
       "FlexIK's overlap-stitched segmented solve, since KDL has no "
-      "parallel solve path to mirror. Both single_frame_latency_us and "
-      "single_frame_latency_max_us force max_iter=10 (not this file's own "
-      "kMaxIter=100 ceiling, which only bounds the warm-started throughput "
-      "sequence below) so both are comparable to flexik/RBDL/Pinocchio's, "
-      "which also cap at 10; only step_tol differs (kStepTol vs. 0, i.e. "
-      "early stopping allowed vs. forced to the full 10 iterations).";
+      "parallel solve path to mirror. All sequence solves force max_iter=10 "
+      "(not this file's own kMaxIter=100 ceiling) so they are comparable to "
+      "flexik/RBDL/Pinocchio's, which also cap at 10; single_frame_latency_us "
+      "and single_frame_latency_max_us differ only in step_tol (kStepTol vs. "
+      "0, i.e. early stopping allowed vs. forced to the full 10 iterations).";
   out << "{\n"
       << "  \"name\": \"kdl\",\n"
       << "  \"body\": \"" << body << "\",\n"
       << "  \"language\": \"cpp\",\n"
       << "  \"formulation\": \"whole-tree\",\n"
-      << "  \"single_frame_latency_us\": " << single_frame_latency_us << ",\n"
-      << "  \"single_frame_latency_max_us\": " << single_frame_latency_max_us << ",\n"
-      << "  \"single_thread_throughput_fps\": " << single_thread_throughput_fps << ",\n"
+      << "  \"single_frame_latency_us\": " << latency.mean << ",\n"
+      << "  \"single_frame_latency_max_us\": " << latency_max.mean << ",\n"
+      << "  \"single_frame_latency_stats_us\": {\"mean\": " << latency.mean << ", \"median\": " << latency.median
+      << ", \"p95\": " << latency.p95 << ", \"p99\": " << latency.p99 << ", \"min\": " << latency.min
+      << ", \"max\": " << latency.max << "},\n"
+      << "  \"single_thread_throughput_fps\": " << 1e6 / latency.mean << ",\n"
       << "  \"multi_thread_throughput_fps\": " << multi_thread_throughput_fps << ",\n"
       << "  \"multi_thread_n_threads\": " << kNThreads << ",\n"
       << "  \"notes\": \"" << notes << "\"\n"
@@ -450,30 +433,15 @@ void run_body(const BodyConfig &body, const std::filesystem::path &assets_dir) {
 
   JntArray q_neutral = sb.neutral(neutral_angles);
 
-  // Same fixture-derived target used by the Rust/Python/C++ benchmarks.
-  auto target = to_vec3s(fixtures["synthetic_frames"][0]["target_ego"]);
-  Frames target_frames = build_target_frames(sb.model, target);
-
-  // max_iter is forced to 10 here (not this file's own kMaxIter=100) to
-  // match FlexIK/RBDL/Pinocchio's shared iteration cap - early stopping
-  // (step_tol=kStepTol, the default) still applies within that budget.
-  std::printf("-- single-frame time (latency) --\n");
-  double single_frame_latency_us =
-      summarize("CartToJnt() (cold)",
-                 bench_single_frame_latency(sb, q_neutral, target_frames, kLatencyNCalls, 500, /*max_iter=*/10));
-
-  // step_tol=0 additionally disables early stopping, forcing every solve to
-  // run the full 10 iterations - the worst case if a frame never converges
-  // early.
-  std::printf("\n-- single-frame time (latency), early stop disabled (10 iterations) --\n");
-  double single_frame_latency_max_us =
-      summarize("CartToJnt() (forced max iterations)",
-                 bench_single_frame_latency(sb, q_neutral, target_frames, kLatencyNCalls, 500, /*max_iter=*/10,
-                                             /*step_tol=*/0.0));
-
-  std::printf("\n-- single-thread sequence throughput (native-rate frames, warm-started) --\n");
+  std::printf("-- single-frame latency and single-thread throughput (native-rate frames, warm-started) --\n");
   std::vector<Frames> native_frames = tiled_sequence(sb.model, fixtures, kSingleThreadNFrames);
-  double single_thread_mean_us = summarize("CartToJnt() (warm)", bench_sequence(sb, q_neutral, native_frames));
+  LatencyStats latency = summarize("CartToJnt() (warm)", bench_sequence(sb, q_neutral, native_frames));
+
+  // step_tol=0 disables early stopping, forcing every solve to run the full
+  // 10 iterations - the worst case if a frame never converges early.
+  std::printf("\n-- single-frame latency (native-rate frames, warm-started), early stop disabled (10 iterations) --\n");
+  LatencyStats latency_max =
+      summarize("CartToJnt() (forced max iterations)", bench_sequence(sb, q_neutral, native_frames, 0.0));
 
   std::printf("\n-- multi-thread sequence throughput (%zu contiguous chunks, %zu threads) --\n", kNThreads,
               kNThreads);
@@ -484,8 +452,7 @@ void run_body(const BodyConfig &body, const std::filesystem::path &assets_dir) {
   std::printf("n_frames=%-6zu elapsed=%9.3fs  throughput=%10.1f frames/s\n", sequence.size(), elapsed_s,
               multithread_fps);
 
-  write_results_json(body.name, single_frame_latency_us, single_frame_latency_max_us, 1e6 / single_thread_mean_us,
-                      multithread_fps);
+  write_results_json(body.name, latency, latency_max, multithread_fps);
   std::printf("\nWrote ../../plot/results/kdl-%s.json\n", body.name);
 }
 
