@@ -91,17 +91,17 @@ METRICS = [
     },
 ]
 
-# Explicit display order (not alphabetical): language variants of the same
-# library grouped together, fastest-per-library first.
+# Explicit display order (not alphabetical): FlexIK first, then the other
+# libraries, with language variants of the same library grouped together.
 ORDER = [
     "flexik-rust",
     "flexik-cpp",
     "flexik-python",
+    "pinocchio-cpp-f32",
+    "pinocchio-cpp",
+    "pinocchio",
     "rbdl",
     "rbdl-python",
-    "pinocchio-cpp",
-    "pinocchio-cpp-f32",
-    "pinocchio",
     "kdl",
 ]
 DISPLAY_NAMES = {
@@ -110,7 +110,7 @@ DISPLAY_NAMES = {
     "flexik-cpp": "FlexIK (C++)",
     "kdl": "KDL",
     "pinocchio": "Pinocchio (Python)",
-    "pinocchio-cpp": "Pinocchio (C++)",
+    "pinocchio-cpp": "Pinocchio (C++, f64)",
     "pinocchio-cpp-f32": "Pinocchio (C++, f32)",
     "rbdl": "RBDL (C++)",
     "rbdl-python": "RBDL (Python)",
