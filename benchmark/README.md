@@ -18,7 +18,7 @@ python plot/plot_comparison.py
 
 `flexik_scaling/` is a separate weak-scaling sweep (1/2/4/8/16 threads, fly body only, Rust only) – see `run_sweep.sh` and `plot/plot_scaling.py`.
 
-To visually sanity-check a fit, `plot/render_video.py` renders a side-by-side comparison video (both bodies) overlaying real mocap keypoints against FlexIK's solved skeleton over a contiguous warm-started sequence – see that script's own header comment for the run command.
+To visually sanity-check a fit, `plot/render_video.py` renders a side-by-side comparison video (both bodies) overlaying real mocap keypoints against FlexIK's solved skeleton over a contiguous warm-started sequence – see that script's own header comment for the run command. The docs site serves copies of these videos from `docs/assets/videos/`, so copy any re-rendered MP4 there.
 
 To rebuild the docs site (including these charts and the Rust API reference) after running any of the above, run `../docs/build.sh` from the repo root.
 
