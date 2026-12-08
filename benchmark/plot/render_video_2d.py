@@ -22,7 +22,9 @@ small dots), the 2D-observation fit is green
 `plot_2d_comparison.py` uses for "3d" vs. "xyview" - and raw MoCap keypoints
 are gray dots.
 
-Writes `results/example_clip_2d_xyview.mp4` (requires ffmpeg on PATH).
+Writes `results/example_clip_2d_xyview.mp4` (requires ffmpeg on PATH), plus
+the frame at `render_video.STILL_TIME_S` into the video as a vector PDF,
+`results/example_clip_2d_xyview_still.pdf`.
 
 Usage (same environment as `render_video.py`):
 
@@ -47,10 +49,12 @@ from render_video import (
     DPI,
     FIT_COLOR,
     MOCAP_COLOR,
+    STILL_TIME_S,
     axis_limits,
     forward_kinematics_full,
     load_body,
     register_fonts,
+    save_still,
 )
 
 OUT_DIR = Path(__file__).resolve().parent / "results"
@@ -353,6 +357,13 @@ def render():
         return list(artists.values())
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    save_still(
+        fig,
+        update,
+        min(int(STILL_TIME_S * output_fps), total_output_frames - 1),
+        [artists["speed_text"]],
+        OUT_DIR / "example_clip_2d_xyview_still.pdf",
+    )
 
     anim = animation.FuncAnimation(fig, update, frames=total_output_frames, blit=False)
     out_path = OUT_DIR / "example_clip_2d_xyview.mp4"

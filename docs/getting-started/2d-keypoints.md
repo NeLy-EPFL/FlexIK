@@ -78,7 +78,7 @@ On the floor "X-Y projection" pane, the same observed keypoint positions are pro
 Of course, limitations exist: The green fit matches the observations about as well as blue on the X-Y plane (see projections on the floor), but the green keypoints deviate from their ground truth more noticeably in 3D. This comes from a fundamental limitation in data.
 
 <video style="width: 70%" autoplay loop muted controls>
-  <source src="https://datasets.epfl.ch/nely-public-share/flexik_assets/docs/example_clip_2d_xyview.mp4" type="video/mp4">
+  <source src="../assets/videos/example_clip_2d_xyview.mp4" type="video/mp4">
 </video>
 
 The figure below shows a comparison of the throughput and error (from ground-truth 3D keypoint positions) of the 2D and 3D inverse kinematics solutions.

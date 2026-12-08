@@ -22,7 +22,9 @@ at native rate; G1 plays at native (1x) speed. The two panels share one
 output timeline; since they cover different real durations at these speeds,
 the video ends as soon as either panel's own sequence runs out.
 
-Writes `results/example_clips.mp4` (requires ffmpeg on PATH).
+Writes `results/example_clips.mp4` (requires ffmpeg on PATH), plus the frame
+at `STILL_TIME_S` into the video as a vector PDF,
+`results/example_clips_still.pdf`.
 
 Usage (with devtools-pyenv/'s shared venv active, plus FlexIK's Python
 extension built for that same interpreter; see `../flexik_python/bench.py`'s
@@ -56,6 +58,9 @@ MOCAP_COLOR = "gray"
 FIT_COLOR = "#4051b5"
 
 DPI = 112.5
+
+# Time (seconds into the output video) of the frame also saved as a PDF still.
+STILL_TIME_S = 2.5
 
 # Per-body asset paths, display title, native mocap frame rate (for real-time
 # playback - see each fixture generator's own NATIVE_RATE_LENGTH comment), a
@@ -388,6 +393,18 @@ def setup_panel(ax, body, show_legend):
     return mocap_scatter, fit_scatter, fit_bones, speed_text
 
 
+def save_still(fig, update, frame_idx, speed_texts, out_path):
+    """Draws output frame `frame_idx` with `update` and saves it as a vector
+    PDF, without the playback-speed labels (meaningless in a still)."""
+    update(frame_idx)
+    for text in speed_texts:
+        text.set_visible(False)
+    fig.savefig(out_path)
+    for text in speed_texts:
+        text.set_visible(True)
+    print(f"Wrote frame {frame_idx} to {out_path}")
+
+
 def render_comparison():
     bodies = [prepare_body(name) for name in ("neuromechfly", "g1")]
 
@@ -425,6 +442,13 @@ def render_comparison():
         return artists
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    save_still(
+        fig,
+        update,
+        min(int(STILL_TIME_S * output_fps), total_output_frames - 1),
+        [speed_text for *_, speed_text in panels],
+        OUT_DIR / "example_clips_still.pdf",
+    )
 
     anim = animation.FuncAnimation(fig, update, frames=total_output_frames, blit=False)
     out_path = OUT_DIR / "example_clips.mp4"
