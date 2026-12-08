@@ -5,6 +5,9 @@ icon: lucide/house
 ![FlexIK](assets/logo/flexik_logo_light.png#only-light){ width="500" }
 ![FlexIK](assets/logo/flexik_logo_dark.png#only-dark){ width="500" }
 
+Logo font: Macula by Jacques Le Bailly From Bold Monday.
+{ style="font-size: 0.7em; color: var(--md-default-fg-color--light);" }
+
 FlexIK is a fast <abbr title="Computing XYZ world coordinates of joint keypoints given joint angles. Can be solved analytically.">forward</abbr> and <abbr title="Fitting joint angles and base state needed to place joint keypoints at their observed place. Generally requires iterative optimization.">inverse</abbr> kinematics library. It provides high-level APIs for processing consecutive frames with warm starts and multi-threaded batch processing, as well as a low-level API for more specific use cases (e.g., real-time applications). FlexIK is written in Rust but comes with Python and C++ bindings.
 
 ## Feature highlights
