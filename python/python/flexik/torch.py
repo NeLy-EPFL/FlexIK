@@ -24,6 +24,21 @@ Constraints inherited from `BatchedSolver`:
   isn't a usable linearization to differentiate through).
 - A DOF that ends exactly at one of its limits is treated as a constant: no
   gradient flows through it, and it doesn't couple the other DOFs' gradients.
+
+Accuracy: the gradient is exact only where the solve fits the observations
+exactly (zero residual), priors included. Implicit differentiation needs the
+Hessian of the solve's objective, and this uses the Gauss-Newton matrix
+`J^T W J` (plus the priors' terms), which drops a second-order term
+proportional to the residuals. So the gradient is approximate when the
+observations can't be fit exactly, and the error grows with the residuals. It
+grows faster along directions that the observations barely constrain, such as
+depth for 2D observations from one view, where only the priors' (possibly
+small) weights hold the solve in place. For example, fitting the legs of a fly
+model (42 DOFs) to top-down 2D keypoints with residuals around 4% of a leg's
+length, the gradient's error is under 10% with a DOF neutral prior weight of
+0.2, but with a weight of 0.01, it is uncorrelated with the true gradient.
+Check it against finite differences for your own model and data when residuals
+are large.
 """
 
 try:
@@ -119,7 +134,11 @@ class SolveIK(torch.autograd.Function):
         ctx.cholesky_l = _to_tensor(result.cholesky_l, device, dtype)
         ctx.cholesky_valid = torch.from_numpy(result.cholesky_valid).to(device=device)
         ctx.is_free = torch.from_numpy(is_free).to(device=device)
-        ctx.root_quat = root_quat
+        # An output must be saved with `save_for_backward`, not stored on `ctx`
+        # directly: that would create a reference cycle (output -> its
+        # `grad_fn`, i.e. `ctx` -> output) keeping the whole upstream graph
+        # alive until Python's cyclic garbage collector runs.
+        ctx.save_for_backward(root_quat)
 
         return (
             _to_tensor(result.dof_values, device, dtype),
@@ -135,7 +154,7 @@ class SolveIK(torch.autograd.Function):
         jacobian = ctx.jacobian
         cholesky_l = ctx.cholesky_l  # (batch, state_dim, state_dim)
         valid = ctx.cholesky_valid  # (batch,) bool
-        root_quat = ctx.root_quat  # (batch, 4), (w, x, y, z)
+        (root_quat,) = ctx.saved_tensors  # (batch, 4), (w, x, y, z)
 
         batch_size, n_rows, state_dim = jacobian.shape
         n_observations = weights.shape[1]

@@ -12,9 +12,11 @@ docs/getting-started/installation.md):
 """
 
 import functools
+import gc
 import math
 import subprocess
 import sys
+import weakref
 
 import flexik
 import numpy as np
@@ -28,15 +30,19 @@ import flexik.torch as qtorch  # noqa: E402
 torch.set_default_dtype(torch.float64)
 
 
-def planar_arm(joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None):
+def planar_arm(
+    joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None, neutrals=(0, 0)
+):
     """An arm in the xy plane: `root` -> `joint1` -> `joint2` -> `tip`, with
-    unit-length links along x. `joint1` and `joint2` each rotate about z, and
-    `joint2` is limited to [-0.5, 0.5]. `joint_weight_multipliers` sets each
-    joint's `weight_multiplier`.
+    unit-length links along x. `joint1` and `joint2` each rotate about z, with
+    neutral angles `neutrals`, and `joint2` is limited to [-0.5, 0.5].
+    `joint_weight_multipliers` sets each joint's `weight_multiplier`.
 
     If `joint2_fixed_angle` is given, `joint2` instead has no DOF and is rigidly
     bent at that angle."""
-    joint2 = {"dofs": [flexik.Dof(axis=(0, 0, 1), limits=(-0.5, 0.5))]}
+    joint2 = {
+        "dofs": [flexik.Dof(axis=(0, 0, 1), neutral=neutrals[1], limits=(-0.5, 0.5))]
+    }
     if joint2_fixed_angle is not None:
         half = joint2_fixed_angle / 2
         joint2 = {"offset_quat": (math.cos(half), 0, 0, math.sin(half))}
@@ -47,7 +53,7 @@ def planar_arm(joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None):
             "joint1",
             parent=0,
             offset_pos=link,
-            dofs=[flexik.Dof(axis=(0, 0, 1))],
+            dofs=[flexik.Dof(axis=(0, 0, 1), neutral=neutrals[0])],
             weight_multiplier=multipliers[1],
         ),
         flexik.Joint(
@@ -64,7 +70,7 @@ def planar_arm(joint_weight_multipliers=(1, 1, 1, 1), joint2_fixed_angle=None):
     return flexik.KinematicTree(joints)
 
 
-def batched_solver(tree, neutral_weight=0.0, **kwargs):
+def batched_solver(tree, neutral_weight=0.0, upright_weight=0.0, **kwargs):
     kwargs = {
         "n_iterations": 20,
         "position_tolerance": 0,
@@ -72,6 +78,9 @@ def batched_solver(tree, neutral_weight=0.0, **kwargs):
     } | kwargs
     config = flexik.SolverConfig(**kwargs)
     config.add_dof_neutral_prior(hinge_weight=neutral_weight)
+    if upright_weight > 0:
+        # The arm lies in the xy plane, so its root is upright along z.
+        config.add_root_upright_prior(upright_weight, (0, 0, 1), (0, 0, 1))
     return flexik.BatchedSolver(tree, config)
 
 
@@ -175,6 +184,73 @@ def test_gradcheck_two_cameras():
     # this eps is a comparable perturbation.
     solver = batched_solver(planar_arm())
     assert gradcheck(solver, positions, weights, projections, eps=1e-1)
+
+
+@pytest.mark.parametrize("angles", ANGLES)
+def test_gradcheck_with_priors_at_zero_residual(angles):
+    """With every DOF's neutral value at the observed pose and the root upright,
+    the observations are fit exactly with every prior satisfied, so the
+    backward pass's Gauss-Newton linearization is exact. The priors stiffen the
+    solve, so its gradient differs from the prior-free one, and must still match
+    finite differences."""
+    solver = batched_solver(
+        planar_arm(neutrals=angles), neutral_weight=1.0, upright_weight=1.0
+    )
+    assert gradcheck(solver, arm_keypoint_positions([angles]), torch.ones(1, 4))
+
+
+def test_gradient_near_solution_with_priors():
+    """When the observations can't be fit exactly, the backward pass is only
+    approximate: it drops the Gauss-Newton second-order term, whose size grows
+    with the residuals. For small residuals, the Jacobian of the solved state
+    w.r.t. the observations stays within a few percent of finite differences
+    (here, with residuals around 0.3% of a link's length, ~1%). `gradcheck` is
+    elementwise, too strict for an approximation, so compare whole Jacobians.
+    """
+    torch.manual_seed(0)
+    positions = arm_keypoint_positions(ANGLES)
+    positions = positions + 0.003 * torch.randn_like(positions)
+    solver = batched_solver(planar_arm(), neutral_weight=0.01, upright_weight=0.1)
+    weights = torch.ones(len(ANGLES), 4)
+
+    def solve(positions):
+        outputs = qtorch.SolveIK.apply(solver, positions, weights)
+        return torch.cat([output.flatten() for output in outputs])
+
+    analytical = torch.autograd.functional.jacobian(solve, positions).flatten(1)
+    eps, flat = 1e-3, positions.flatten()
+    numerical = torch.stack(
+        [
+            (
+                solve((flat + step).view_as(positions))
+                - solve((flat - step).view_as(positions))
+            )
+            / (2 * eps)
+            for step in eps * torch.eye(len(flat))
+        ],
+        dim=1,
+    )
+    error = (analytical - numerical).norm() / numerical.norm()
+    assert error < 0.02
+
+
+def test_outputs_not_kept_alive_by_reference_cycle():
+    """Outputs, and through them the autograd graph upstream of the solve (e.g.
+    a network's activations), must be freed as soon as they're unreferenced,
+    not only when Python's cyclic garbage collector runs: storing an output on
+    `ctx` instead of saving it with `ctx.save_for_backward` creates such a
+    cycle (output -> its `grad_fn`, the ctx -> output)."""
+    gc.disable()
+    try:
+        positions = arm_keypoint_positions(ANGLES).requires_grad_(True)
+        outputs = qtorch.SolveIK.apply(
+            batched_solver(planar_arm()), positions, torch.ones(len(ANGLES), 4)
+        )
+        refs = [weakref.ref(output) for output in outputs]
+        del outputs
+        assert all(ref() is None for ref in refs)
+    finally:
+        gc.enable()
 
 
 def solve_flat(tree, positions):
