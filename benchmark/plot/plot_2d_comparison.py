@@ -10,7 +10,7 @@ Reads, both under results/:
     benchmark)
   - flexik-rust-2d-xyview-neuromechfly.json (written by this repo's Rust 2D
     benchmark)
-  - errors-neuromechfly.json (per-frame mean fit residuals for both, over the
+  - errors-neuromechfly.json (per-keypoint fit residuals for both, over the
     native-rate recording, see `../flexik_rust/src/errors.rs`)
 
 Writes results/comparison-2d.{pdf,svg}. Usage (with devtools-pyenv/'s shared
@@ -24,8 +24,6 @@ from pathlib import Path
 
 from plot_comparison import (
     BAR_HEIGHT,
-    G1_COLOR,
-    NEUROMECHFLY_COLOR,
     despine,
     format_value,
     save_chart,
@@ -72,17 +70,23 @@ METRICS = [
     },
 ]
 
-# Fixed display/color order throughout (bars and KDE alike). Colors reused
-# from plot_comparison.py's own body colors, so the two charts read as one
-# consistent palette rather than introducing a third, unrelated pair.
+# Fixed display/color order throughout (bars and KDE alike).
+# Colors: blue for 3D, orange for 2D.
 OBSERVATIONS = ["3d", "xyview"]
 OBSERVATION_LABELS = {"3d": "3D", "xyview": "2D (XY view)"}
-OBSERVATION_COLORS = {"3d": NEUROMECHFLY_COLOR, "xyview": G1_COLOR}
+OBSERVATION_COLORS = {"3d": "#4154ae", "xyview": "#f9a72b"}
 
 TEXT_NUMBER_FONTSIZE = 8
 # 2 touching bars, 3D on top - same BAR_HEIGHT as plot_comparison.py's own
 # bars, so the two charts' bars read at the same visual thickness.
 BAR_Y = {"3d": BAR_HEIGHT / 2, "xyview": -BAR_HEIGHT / 2}
+# The error panel's x axis ends at this percentile of all keypoint residuals
+# (both observation modes pooled).
+X_MAX_PERCENTILE = 98
+# Line styles of the error panel's two distributions per observation mode.
+MEAN_LINEWIDTH = 2.5
+FLAT_LINEWIDTH = 1.5
+FLAT_LINESTYLE = "--"
 
 
 def load_perf_results():
@@ -176,39 +180,63 @@ def draw_metric_panel(ax, results, metric):
     return widest
 
 
-def draw_error_kde(ax, errors):
+def draw_error_panel(ax, errors):
+    """Overlays two KDEs of the same per-keypoint residuals per observation
+    mode: per-frame means over keypoints (thick) and every keypoint of every
+    frame (thin, dashed), which shows the tail the means average away."""
     import numpy as np
+    from matplotlib.lines import Line2D
     from scipy.stats import gaussian_kde
 
-    all_values = [v for obs in OBSERVATIONS for v in errors[obs]]
-    x = np.linspace(0, max(all_values) * 1.15, 400)
+    residuals = {obs: np.asarray(errors[obs]) for obs in OBSERVATIONS}
+    n_frames, n_keypoints = residuals[OBSERVATIONS[0]].shape
+    all_values = np.concatenate([r.ravel() for r in residuals.values()])
+    # The worst keypoints reach several times the cutoff percentile, which would
+    # squash the curves. The curves are only evaluated up to x_max, so nothing
+    # needs clipping (see `save_chart`).
+    frame_means = {obs: r.mean(axis=1) for obs, r in residuals.items()}
+    x_max = np.percentile(all_values, X_MAX_PERCENTILE)
+    x = np.linspace(0, x_max, 400)
 
     for obs in OBSERVATIONS:
-        values = np.asarray(errors[obs])
-        density = gaussian_kde(values)(x)
         color = OBSERVATION_COLORS[obs]
-        ax.plot(x, density, color=color, linewidth=2, zorder=3)
-        ax.fill_between(x, density, color=color, alpha=0.2, zorder=2)
-        # Rug ticks for the actual per-frame values underneath the curves -
-        # honest about n being small (one point per real mocap frame).
+        flat_density = gaussian_kde(residuals[obs].ravel())(x)
         ax.plot(
-            values,
-            np.full_like(values, -0.02 * density.max()),
-            "|",
+            x,
+            flat_density,
             color=color,
-            markersize=8,
-            markeredgewidth=1.5,
-            zorder=4,
-            clip_on=False,
+            linewidth=FLAT_LINEWIDTH,
+            linestyle=FLAT_LINESTYLE,
+            zorder=3,
         )
+        mean_density = gaussian_kde(frame_means[obs])(x)
+        ax.plot(x, mean_density, color=color, linewidth=MEAN_LINEWIDTH, zorder=3)
 
-    n = len(errors[OBSERVATIONS[0]])
-    ax.set_title(
-        f"Fit-residual distribution (per-frame mean, n={n} consecutive mocap frames)"
+    width_legend = [
+        Line2D(
+            [],
+            [],
+            color="black",
+            linewidth=MEAN_LINEWIDTH,
+            label=f"Per-frame mean over keypoints (n={n_frames} frames)",
+        ),
+        Line2D(
+            [],
+            [],
+            color="black",
+            linewidth=FLAT_LINEWIDTH,
+            linestyle=FLAT_LINESTYLE,
+            label=f"Every keypoint of every frame (n={n_frames}x{n_keypoints})",
+        ),
+    ]
+    ax.legend(handles=width_legend, loc="upper right", frameon=False, fontsize=8)
+    ax.set_title("Fit residual distribution")
+    ax.set_xlabel(
+        f"3D distance from solved pose to target (model units; axis cut at the "
+        f"{X_MAX_PERCENTILE}th percentile of all keypoints)"
     )
-    ax.set_xlabel("3D distance from solved pose to target (model units)")
-    ax.set_ylabel("density")
-    ax.set_xlim(0, x[-1])
+    ax.set_ylabel("Density")
+    ax.set_xlim(0, x_max)
     ax.set_ylim(bottom=0)
     despine(ax)
 
@@ -245,7 +273,7 @@ def plot_chart(results, errors):
         draw_metric_panel(ax, results, metric)
 
     if errors:
-        draw_error_kde(axes[len(METRICS)], errors)
+        draw_error_panel(axes[len(METRICS)], errors)
 
     legend_handles = [
         Patch(facecolor=OBSERVATION_COLORS[obs], label=OBSERVATION_LABELS[obs])

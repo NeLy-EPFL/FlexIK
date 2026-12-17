@@ -159,7 +159,7 @@ def load_results():
         data = json.loads(path.read_text())
         # flexik-scaling.json is a list of weak-scaling data points (see
         # plot_scaling.py), not a single-library result - skip it here.
-        # errors-<body>.json is plot_2d_comparison.py's own per-frame
+        # errors-<body>.json is plot_2d_comparison.py's own per-keypoint
         # fit-residual distribution data (no "name"/"formulation" keys),
         # not a per-library result either - skip that too. So is
         # flexik-rust-2d-xyview-<body>.json (an "observation" override of
