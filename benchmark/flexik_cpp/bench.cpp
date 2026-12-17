@@ -201,30 +201,23 @@ void run_synthetic_frames(const flexik::KinematicTree& tree, const Json& frames,
 }
 
 // Real (noisy) mocap frames, warm-started frame to frame like real usage.
-// Reports flexik's fit residual and, where the fixtures carry flygym.ik's
-// reconstruction, the distance to it. No smoothness prior: these frames are
-// ~91 ms apart, so the previous frame isn't a good guess of the pose.
+// Reports flexik's fit residual. No smoothness prior: these frames are ~91 ms
+// apart, so the previous frame isn't a good guess of the pose.
 void run_real_frames(const flexik::KinematicTree& tree, const Json& frames,
                      float neutral_weight) {
-  std::printf("== Real mocap frames (cross-solver vs. flygym.ik), 3D ==\n");
+  std::printf("== Real mocap frames, 3D ==\n");
   auto sequence = tiled_sequence(frames, frames.size());
   auto solver = flexik::unwrap(flexik::SequentialSolver::create(
       tree, *solver_config(neutral_weight, 0, true), nullptr));
   auto results = flexik::unwrap(solver->solve(*sequence, false, true));
 
-  std::vector<float> fit_rms, fit_max, cross_rms, cross_max;
+  std::vector<float> fit_rms, fit_max;
   for (size_t i = 0; i < frames.size(); i++) {
     const auto& result = *(*results)[i];
     auto [rms, max] =
         residual_stats(result, to_targets(frames[i]["target_ego"]));
     fit_rms.push_back(rms);
     fit_max.push_back(max);
-    if (frames[i].contains("flygym_ik_reconstructed_ego")) {
-      auto reference = to_targets(frames[i]["flygym_ik_reconstructed_ego"]);
-      auto [rms, max] = residual_stats(result, reference);
-      cross_rms.push_back(rms);
-      cross_max.push_back(max);
-    }
   }
 
   auto mean = [](const std::vector<float>& v) {
@@ -239,19 +232,8 @@ void run_real_frames(const flexik::KinematicTree& tree, const Json& frames,
   };
   std::printf("over %zu frames:\n", frames.size());
   std::printf(
-      "  flexik fit residual to target:        rms=%.5f  mean=%.5f  "
-      "max=%.5f\n",
+      "  flexik fit residual to target: rms=%.5f  mean=%.5f  max=%.5f\n\n",
       rms_of(fit_rms), mean(fit_rms), max_of(fit_max));
-  if (cross_rms.empty()) {
-    std::printf(
-        "  cross-solver agreement (vs flygym.ik): n/a (no reference in "
-        "fixtures)\n\n");
-  } else {
-    std::printf(
-        "  cross-solver agreement (vs flygym.ik): rms=%.5f  mean=%.5f  "
-        "max=%.5f\n\n",
-        rms_of(cross_rms), mean(cross_rms), max_of(cross_max));
-  }
 }
 
 // =============================================================================
