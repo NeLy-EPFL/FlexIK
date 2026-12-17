@@ -1,6 +1,6 @@
 """Aggregates every benchmark's results/<name>-<body>.json into a markdown
-comparison table (one per body, always) and a single bar chart (if
-matplotlib is available) comparing both bodies at once - currently
+comparison table (one per body) and a single bar chart comparing both bodies
+at once - currently
 `neuromechfly` (a fly) and `g1` (a Unitree G1 humanoid; see
 ../preprocessing/README.md for how its assets are generated). Every result
 JSON carries a `"body"` field; this script groups by it and writes
@@ -23,6 +23,14 @@ Usage (with devtools-pyenv/'s shared venv active):
 import json
 import math
 from pathlib import Path
+
+import matplotlib
+
+# Only ever saves to a file, so no display is needed.
+matplotlib.use("Agg")
+import matplotlib.font_manager as fm
+import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
@@ -268,8 +276,6 @@ def register_fonts():
         curl -sL -o fonts/OpenSans-Bold.ttf \\
             "https://fonts.gstatic.com/s/opensans/v44/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4dVJWUgsg-1y4n.ttf"
     """
-    import matplotlib.font_manager as fm
-
     ttfs = list(FONTS_DIR.glob("OpenSans-*.ttf"))
     if not ttfs:
         print(
@@ -285,8 +291,6 @@ def setup_style():
     """Sets matplotlib rcParams for Illustrator-editable PDF output: fonts are
     embedded as TrueType (Type 42), so text stays editable text rather than
     Type 3 glyph procedures or outlined paths."""
-    import matplotlib.pyplot as plt
-
     plt.rcParams["font.family"] = register_fonts()
     plt.rcParams["pdf.fonttype"] = 42
     plt.rcParams["ps.fonttype"] = 42
@@ -372,19 +376,6 @@ def draw_body_bars(
 def plot_chart(results_by_body, log_x=False):
     """Writes `comparison.{pdf,svg}`, or with `log_x`, `comparison-logx.{pdf,svg}`
     (log x axis, half-width panels)."""
-    try:
-        import matplotlib
-
-        # Only ever saves to a file, so no display is needed.
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib.patches import Patch
-    except ImportError:
-        print(
-            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
-        )
-        return
-
     nmf_by_name = {r["name"]: r for r in results_by_body.get("neuromechfly", [])}
     g1_by_name = {r["name"]: r for r in results_by_body.get("g1", [])}
     # ORDER, filtered to libraries actually present in either body; reversed

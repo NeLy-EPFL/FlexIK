@@ -22,6 +22,14 @@ venv active):
 import json
 from pathlib import Path
 
+import matplotlib
+
+# Only ever saves to a file, so no display is needed.
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 from plot_comparison import (
     BAR_HEIGHT,
     despine,
@@ -29,6 +37,7 @@ from plot_comparison import (
     save_chart,
     setup_style,
 )
+from scipy.stats import gaussian_kde
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 BODY = "neuromechfly"
@@ -184,10 +193,6 @@ def draw_error_panel(ax, errors):
     """Overlays two KDEs of the same per-keypoint residuals per observation
     mode: per-frame means over keypoints (thick) and every keypoint of every
     frame (thin, dashed), which shows the tail the means average away."""
-    import numpy as np
-    from matplotlib.lines import Line2D
-    from scipy.stats import gaussian_kde
-
     residuals = {obs: np.asarray(errors[obs]) for obs in OBSERVATIONS}
     n_frames, n_keypoints = residuals[OBSERVATIONS[0]].shape
     all_values = np.concatenate([r.ravel() for r in residuals.values()])
@@ -242,19 +247,6 @@ def draw_error_panel(ax, errors):
 
 
 def plot_chart(results, errors):
-    try:
-        import matplotlib
-
-        # Only ever saves to a file, so no display is needed.
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib.patches import Patch
-    except ImportError:
-        print(
-            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
-        )
-        return
-
     setup_style()
 
     n_panels = len(METRICS) + (1 if errors else 0)

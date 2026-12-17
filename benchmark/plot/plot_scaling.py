@@ -25,6 +25,11 @@ Usage (with devtools-pyenv/'s shared venv active):
 import json
 from pathlib import Path
 
+import matplotlib
+
+# Only ever saves to a file, so no display is needed.
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 from plot_comparison import save_chart, setup_style
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
@@ -71,18 +76,6 @@ def print_table(points):
 def plot_chart(points):
     if not points:
         return
-    try:
-        import matplotlib
-
-        # Only ever saves to a file, so no display is needed.
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        print(
-            "\n(matplotlib not installed - skipping chart; the table above is still complete)"
-        )
-        return
-
     setup_style()
 
     n_threads = [p["n_threads"] for p in points]

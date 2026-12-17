@@ -35,6 +35,7 @@ Usage:
 """
 
 import json
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -99,8 +100,6 @@ NEUTRAL_ANGLES = [0.0] * len(REVOLUTE_JOINT_ORDER)
 def rpy_to_wxyz(rpy):
     """URDF <origin rpy="r p y"> (extrinsic X-Y-Z Euler, URDF's own
     convention) -> a [w, x, y, z] quaternion."""
-    import math
-
     r, p, y = rpy
     cr, sr = math.cos(r / 2), math.sin(r / 2)
     cp, sp = math.cos(p / 2), math.sin(p / 2)
