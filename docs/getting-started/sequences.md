@@ -174,6 +174,6 @@ Some workloads solve many *independent* frames rather than a continuous stream, 
     print(result.dof_values.shape)  # (batch_size, n_dofs)
     ```
 
-    `flexik.torch.SolveIK` (or its `nn.Module` wrapper, `FlexIKSolve`) wraps this in a differentiable PyTorch function: it uses the Jacobian and Cholesky factor returned with `with_grad=True` to differentiate the solved pose with respect to the observed positions (via implicit differentiation).
+    `flexik.torch.SolveIK` (or its `nn.Module` wrapper, `FlexIKSolve`) wraps this in a differentiable PyTorch function: it uses the Jacobian and Cholesky factor returned with `with_grad=True` to differentiate the solved pose with respect to the observed positions (via implicit differentiation). The gradient is exact where the observations are fit exactly, and approximate otherwise: its error grows with the residuals, and faster where the observations barely constrain the pose (e.g. depth, for 2D observations from one view) and only weak priors hold the solve in place. See `flexik.torch`'s docstring for details.
 
 Unlike the other solvers, `BatchedSolver.solve` returns a single `BatchedSolverResult` with per-item arrays stacked together (`dof_values`, `root_pos`, `root_quat`, etc.). See the [API references](../api/python.md) for details.
