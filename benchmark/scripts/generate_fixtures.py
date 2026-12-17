@@ -1,10 +1,14 @@
+# /// script
+# requires-python = ">=3.12,<3.16"
+# dependencies = ["flygym==2.1.1"]
+# ///
 """Generate benchmark/comparison fixtures for FlexIK, from flygym + real mocap data.
 
 Produces two files under `benchmark/assets/`:
 
   - `neuromechfly_ypr_legs.json`: the kinematic tree (re-exported here so the
     fixtures and the body plan always come from the same model), via
-    `../flygym/scripts/export_model_for_flexik.py`.
+    `export_neuromechfly_to_flexik_bodyplan.py`.
   - `fixtures.json`: sample frames for the Rust benchmark to replay, of three
     kinds:
 
@@ -15,9 +19,7 @@ Produces two files under `benchmark/assets/`:
       residual.
     - "real" frames: real (noisy) mocap keypoints from a recorded fly
       (`flygym_demo`'s bundled Spotlight clip), rigidly aligned into this
-      model's own frame convention (see `_kabsch_align`), plus flygym.ik's own
-      solved reconstruction on the same targets, for a cross-solver check.
-      Sparsely sampled (every 30th recorded frame, ~91ms apart) since this is
+      model's own frame convention (see `kabsch_align`). Sparsely sampled (every 30th recorded frame, ~91ms apart) since this is
       meant to cover a diverse spread of poses for the correctness check, not
       to simulate continuous tracking - do not use this for a warm-start
       *performance* benchmark, it understates how warm "warm start" is in
@@ -25,38 +27,31 @@ Produces two files under `benchmark/assets/`:
     - "native rate" frames: a *contiguous* run of consecutive recorded frames
       (no gaps), for benchmarking `solve_frame`'s warm start under the
       frame-to-frame motion an actual continuous tracking pipeline would see.
-      No flygym.ik reconstruction (this is a performance-only fixture, not a
-      correctness one).
 
-Run with flygym's own venv:
+Run from anywhere with uv, which installs the pinned flygym from the header
+above into a throwaway environment:
 
-    uv run python benchmark/scripts/generate_fixtures.py
-
-(from the FlexIK repo root, assuming ../flygym is a sibling checkout).
+    uv run benchmark/scripts/generate_fixtures.py
 """
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import mujoco as mj
 import numpy as np
+from export_neuromechfly_to_flexik_bodyplan import (
+    BODYPLAN_NAME,
+    JOINT_KEYS,
+    LEGS,
+    build_joint_tree,
+    compose_model,
+    estimate_terminal_offset,
+    find_body_id,
+)
+from flygym_demo.spotlight_data.preprocessing import MotionSnippet
 
-FLYGYM_ROOT = Path(__file__).resolve().parents[3] / "flygym"
 BENCHMARK_DIR = Path(__file__).resolve().parents[1]
 ASSETS_DIR = BENCHMARK_DIR / "assets"
-BODYPLAN_NAME = "neuromechfly_ypr_legs"
-
-sys.path.insert(0, str(FLYGYM_ROOT / "src"))
-
-JOINT_KEYS = [
-    "thorax_coxa",
-    "coxa_trochanterfemur",
-    "trochanterfemur_tibia",
-    "tibia_tarsus",
-]
-LEGS = ["lf", "lm", "lh", "rf", "rm", "rh"]
 
 SYNTHETIC_FRAMES = [50, 120, 200, 280, 350, 420, 490, 560]
 REAL_FRAMES = list(range(20, 660, 30))  # ~22 evenly spaced frames
@@ -65,26 +60,32 @@ NATIVE_RATE_START = 100
 NATIVE_RATE_LENGTH = 300  # consecutive frames, ~0.91s at this recording's 330 Hz
 
 
-def export_bodyplan() -> None:
-    """(Re-)generate the body plan JSON via flygym's own export script."""
-    export_script = FLYGYM_ROOT / "scripts" / "export_model_for_flexik.py"
-    subprocess.run([sys.executable, str(export_script)], cwd=ASSETS_DIR, check=True)
-    generated = ASSETS_DIR / f"{BODYPLAN_NAME}.json"
-    assert generated.exists(), f"expected export script to write {generated}"
+def export_bodyplan(mj_model) -> dict:
+    """(Re-)generates the body plan JSON from `mj_model` and returns it."""
+    bodyplan = {
+        "fixed_base": False,
+        "x-name": BODYPLAN_NAME,
+        "joints": build_joint_tree(mj_model),
+    }
+    (ASSETS_DIR / f"{BODYPLAN_NAME}.json").write_text(json.dumps(bodyplan))
+    return bodyplan
 
 
-def compose_model():
-    from flygym.anatomy import AxisOrder, JointPreset, Skeleton
-    from flygym.compose import KinematicPosePreset, NeuroMechFly
-
-    fly = NeuroMechFly()
-    skeleton = Skeleton(
-        joint_preset=JointPreset.ALL_BIOLOGICAL, axis_order=AxisOrder.YAW_PITCH_ROLL
-    )
-    fly.add_joints(skeleton, KinematicPosePreset.NEUTRAL)
-    fly.mjcf_root.compiler.fusestatic = False
-    mj_model, mj_data = fly.compile()
-    return mj_model, mj_data
+def keypoint_bodies_and_offsets(mj_model, triples):
+    """Body id and local offset of each `(leg, parent_link, child_link)`
+    keypoint triple, as in `MotionSnippet.keypoints`. A keypoint is the origin
+    of body `{leg}_{child_link}` (its joint to the parent), or, for a claw
+    (`child_link` is `None`), the tip of body `{leg}_{parent_link}`."""
+    body_ids, offsets = [], []
+    for leg, parent_link, child_link in triples:
+        if child_link is None:
+            body_id = find_body_id(mj_model, f"{leg}_{parent_link}")
+            offsets.append(estimate_terminal_offset(mj_model, body_id))
+        else:
+            body_id = find_body_id(mj_model, f"{leg}_{child_link}")
+            offsets.append(np.zeros(3))
+        body_ids.append(body_id)
+    return np.array(body_ids), np.stack(offsets)
 
 
 def build_dof_axis_order(bodyplan: dict) -> dict:
@@ -158,16 +159,13 @@ def kabsch_align(src_pts, dst_pts):
 
 
 def main():
-    from flygym.ik import KeypointSet, fit_qpos_to_keypoints
-    from flygym_demo.spotlight_data.preprocessing import MotionSnippet
-
-    export_bodyplan()
-    bodyplan = json.loads((ASSETS_DIR / f"{BODYPLAN_NAME}.json").read_text())
+    mj_model = compose_model()
+    mj_data = mj.MjData(mj_model)
+    bodyplan = export_bodyplan(mj_model)
     joint_names = [j["name"] for j in bodyplan["joints"]]
     assert joint_names[0] == "thorax"
     leg_joint_names = joint_names[1:]  # everything but the root, in bodyplan order
 
-    mj_model, mj_data = compose_model()
     qpos_addr = build_qpos_addr_map(mj_model, bodyplan)
     bp_axis_order = build_dof_axis_order(bodyplan)
 
@@ -183,9 +181,7 @@ def main():
     thorax_world_mat = mj_data.xmat[thorax_id].reshape(3, 3).copy()
 
     triples = [tuple(x) for x in snippet.keypoints]  # matches leg_joint_names order
-    keypoints = KeypointSet.from_keypoint_triples(triples, mj_model=mj_model)
-    body_ids = keypoints.resolve_body_ids(mj_model)
-    local_offsets = keypoints.local_offsets()
+    body_ids, local_offsets = keypoint_bodies_and_offsets(mj_model, triples)
 
     def mj_world_keypoints(qpos):
         mj_data.qpos[:] = qpos
@@ -231,32 +227,14 @@ def main():
             }
         )
 
-    # ---- real frames (real noisy data, cross-checked against flygym.ik) ----
-    real_frames = []
-    mj_qpos_warm = mj_model.key_qpos[0].copy()
-    for frame in REAL_FRAMES:
-        target_ego = to_template_ego(snippet.rawpred_egoxyz[frame])
-        target_world = target_ego + thorax_world_pos
-        result = fit_qpos_to_keypoints(
-            mj_model,
-            mj_data,
-            keypoints,
-            target_world,
-            initial_qpos=mj_qpos_warm,
-            max_iters=200,
-            ftol=1e-12,
-        )
-        mj_qpos_warm = result.qpos.copy()
-        flygym_reconstructed_ego = ego(mj_world_keypoints(result.qpos))
-        real_frames.append(
-            {
-                "frame": frame,
-                "target_ego": target_ego.tolist(),
-                "flygym_ik_reconstructed_ego": flygym_reconstructed_ego.tolist(),
-                "flygym_ik_success": bool(result.success),
-                "flygym_ik_cost": float(result.cost),
-            }
-        )
+    # ---- real frames (real noisy data, sparsely sampled) ----
+    real_frames = [
+        {
+            "frame": frame,
+            "target_ego": to_template_ego(snippet.rawpred_egoxyz[frame]).tolist(),
+        }
+        for frame in REAL_FRAMES
+    ]
 
     # ---- native-rate frames (contiguous, for a real warm-start benchmark) ----
     native_rate_frames = [
@@ -272,7 +250,7 @@ def main():
             "bodyplan": f"{BODYPLAN_NAME}.json",
             "source_recording": snippet.experiment_trial,
             "note": (
-                "target_ego/flygym_ik_reconstructed_ego list one [x,y,z] per leg "
+                "target_ego lists one [x,y,z] per leg "
                 "joint, in the same order as this bodyplan's joints[1:] (i.e. "
                 "excluding the free-floating 'thorax' root, which has no mocap "
                 "keypoint of its own - feed it Missing)."

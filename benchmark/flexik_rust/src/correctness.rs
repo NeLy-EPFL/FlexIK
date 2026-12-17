@@ -1,7 +1,6 @@
-//! Correctness checks: exactly reachable synthetic targets, and real mocap
-//! frames cross-checked against flygym.ik where the fixtures carry its
-//! reconstruction. Fit quality is always measured in 3D, even when the solver
-//! only sees 2D projections of the targets.
+//! Correctness checks: exactly reachable synthetic targets, and the fit
+//! residual on real mocap frames. Fit quality is always measured in 3D, even
+//! when the solver only sees 2D projections of the targets.
 
 use std::sync::Arc;
 
@@ -87,8 +86,7 @@ fn run_synthetic_frames(
 }
 
 /// Real (noisy) mocap frames, warm-started frame to frame like real usage.
-/// Reports flexik's fit residual and, where the fixtures carry flygym.ik's
-/// reconstruction, the distance to it. No smoothness prior: these frames are
+/// Reports flexik's fit residual. No smoothness prior: these frames are
 /// ~91 ms apart, so the previous frame isn't a good guess of the pose.
 fn run_real_frames(
     tree: &Arc<KinematicTree>,
@@ -96,10 +94,7 @@ fn run_real_frames(
     mode: &ObservationMode,
     neutral_weight: f32,
 ) -> flexik::Result<()> {
-    println!(
-        "== Real mocap frames (cross-solver vs. flygym.ik), {} ==",
-        mode.label()
-    );
+    println!("== Real mocap frames, {} ==", mode.label());
     let sequence = mode.sequence(frames.iter().map(|f| f.target_ego.as_slice()));
     let config = solver_config(neutral_weight, 0.0, true);
     let mut solver = SequentialSolver::new(tree, &config, None)?;
@@ -107,18 +102,11 @@ fn run_real_frames(
 
     let mut fit_rms = Vec::new();
     let mut fit_max = Vec::new();
-    let mut cross_rms = Vec::new();
-    let mut cross_max = Vec::new();
     for (result, frame) in results.iter().zip(frames) {
         let keypoint_pos = result.keypoint_pos.as_ref().unwrap();
         let (rms, max) = residual_stats(keypoint_pos, &frame.target_ego);
         fit_rms.push(rms);
         fit_max.push(max);
-        if let Some(reference) = &frame.flygym_ik_reconstructed_ego {
-            let (rms, max) = residual_stats(keypoint_pos, reference);
-            cross_rms.push(rms);
-            cross_max.push(max);
-        }
     }
 
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
@@ -126,21 +114,11 @@ fn run_real_frames(
     let max_of = |v: &[f32]| v.iter().copied().fold(0.0, f32::max);
     println!("over {} frames:", frames.len());
     println!(
-        "  flexik fit residual to target:        rms={:.5}  mean={:.5}  max={:.5}",
+        "  flexik fit residual to target: rms={:.5}  mean={:.5}  max={:.5}\n",
         rms_of(&fit_rms),
         mean(&fit_rms),
         max_of(&fit_max)
     );
-    if cross_rms.is_empty() {
-        println!("  cross-solver agreement (vs flygym.ik): n/a (no reference in fixtures)\n");
-    } else {
-        println!(
-            "  cross-solver agreement (vs flygym.ik): rms={:.5}  mean={:.5}  max={:.5}\n",
-            rms_of(&cross_rms),
-            mean(&cross_rms),
-            max_of(&cross_max)
-        );
-    }
     Ok(())
 }
 

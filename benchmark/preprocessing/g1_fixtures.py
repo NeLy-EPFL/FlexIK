@@ -2,10 +2,8 @@
 the fly's `benchmark/assets/fixtures.json` (see
 `benchmark/scripts/generate_fixtures.py`'s docstring): `synthetic_frames`
 (exact-fit correctness check), `real_frames` (a sparse, diverse spread of
-poses - no cross-solver reconstruction fields, unlike the fly's, since G1
-has no independent reference IK solver to check against), and
-`native_rate_frames` (a contiguous window for the warm-start throughput
-benchmark).
+poses), and `native_rate_frames` (a contiguous window for the warm-start
+throughput benchmark).
 
 `real_frames`/`native_rate_frames` come from the *raw* LAFAN1 motion capture
 (see `../assets/g1_raw/README.md` for where the BVH file comes from) -

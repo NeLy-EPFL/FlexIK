@@ -194,34 +194,25 @@ def run_synthetic_frames(body):
 
 def run_real_frames(body):
     """Real (noisy) mocap frames, warm-started frame to frame like real usage.
-    Reports flexik's fit residual and, where the fixtures carry flygym.ik's
-    reconstruction, the distance to it. No smoothness prior: these frames are
-    ~91 ms apart, so the previous frame isn't a good guess of the pose."""
-    print("== Real mocap frames (cross-solver vs. flygym.ik), 3D ==")
+    Reports flexik's fit residual. No smoothness prior: these frames are ~91 ms
+    apart, so the previous frame isn't a good guess of the pose."""
+    print("== Real mocap frames, 3D ==")
     frames = body.fixtures["real_frames"]
     solver = flexik.SequentialSolver(body.tree, solver_config(body.prior_weight))
     results = solver.solve(sequence(len(body.joints), frames))
 
-    fit, cross = [], []
+    fit = []
     for result, frame in zip(results, frames, strict=True):
         solved = forward_kinematics(body, result.state)
         fit.append(residual_stats(solved, frame["target_ego"]))
-        if "flygym_ik_reconstructed_ego" in frame:
-            cross.append(residual_stats(solved, frame["flygym_ik_reconstructed_ego"]))
 
-    def summary(stats):
-        rms, max_ = np.array(stats).T
-        rms_of_rms = np.sqrt((rms**2).mean())
-        return f"rms={rms_of_rms:.5f}  mean={rms.mean():.5f}  max={max_.max():.5f}"
-
+    rms, max_ = np.array(fit).T
+    rms_of_rms = np.sqrt((rms**2).mean())
     print(f"over {len(frames)} frames:")
-    print(f"  flexik fit residual to target:        {summary(fit)}")
-    if cross:
-        print(f"  cross-solver agreement (vs flygym.ik): {summary(cross)}\n")
-    else:
-        print(
-            "  cross-solver agreement (vs flygym.ik): n/a (no reference in fixtures)\n"
-        )
+    print(
+        f"  flexik fit residual to target: rms={rms_of_rms:.5f}  "
+        f"mean={rms.mean():.5f}  max={max_.max():.5f}\n"
+    )
 
 
 # -----------------------------------------------------------------------------
