@@ -1,7 +1,7 @@
 [package]
 name = "flexik-benchmark"
 description = "Correctness cross-check and latency/throughput benchmark for flexik's Rust API"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 publish = false
 
